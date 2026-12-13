@@ -94,10 +94,20 @@ HTTP API ─┘
 - **MCP (future):** the same operations as tools, objects as resources, profiles and skills as prompts.
 
 ```text
-cmd/sy/               CLI entry point
-internal/cli/         Command handlers and output formatting (--json, --md)
-internal/core/        Domain models, use cases, IDs, and activity log
-internal/store/sqlite/ SQLite storage and embedded migrations
+shipyard/
+├── cmd/sy/                 # CLI entry point
+├── internal/
+│   ├── cli/                # Cobra commands, formatters & CLI tests (*_test.go)
+│   ├── core/               # Domain contracts, workspace, use cases & unit tests (*_test.go)
+│   └── store/sqlite/       # SQLite adapter, migrations/, queries/, sqlcdb/ & store tests (*_test.go)
+├── docs/
+│   ├── issues/             # Problem statements (ISSUE-*)
+│   ├── specs/              # Atomic implementation specs (SPEC-*)
+│   └── qa/                 # Acceptance QA suites (QA-SUITE-*)
+├── go.mod
+├── sqlc.yaml
+├── README.md
+└── SHIPYARD.md
 ```
 
 ## 6. Roadmap
