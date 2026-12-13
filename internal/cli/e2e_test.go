@@ -134,6 +134,9 @@ func TestCLISearchAndLog(t *testing.T) {
 	for _, entry := range activity {
 		if entry.Summary != nil {
 			summaries[*entry.Summary] = true
+			if entry.ObjectKey == nil || *entry.ObjectKey != *entry.Summary {
+				t.Fatalf("expected object_key %q for log entry, got %+v", *entry.Summary, entry)
+			}
 		}
 	}
 	for _, key := range []string{"PROJ-001", "ISSUE-001", "SPEC-001", "TASK-001"} {
@@ -152,6 +155,9 @@ func TestCLISearchAndLog(t *testing.T) {
 	for _, entry := range taskLog {
 		if entry.OID == nil || *entry.OID != task.ID {
 			t.Fatalf("expected every task log entry to belong to %q, got %+v", task.ID, entry)
+		}
+		if entry.ObjectKey == nil || *entry.ObjectKey != "TASK-001" {
+			t.Fatalf("expected object_key TASK-001 in task log, got %+v", entry)
 		}
 		actions[entry.Action] = true
 	}

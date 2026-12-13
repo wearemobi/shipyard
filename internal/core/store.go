@@ -5,6 +5,7 @@ import "context"
 // Reader agrupa consultas de solo lectura (WAL concurrente, sin lock de escritura).
 type Reader interface {
 	IsValidStatus(ctx context.Context, t ObjectType, status string) (bool, error)
+	ListValidStatuses(ctx context.Context, t ObjectType) ([]string, error)
 	GetObjectByID(ctx context.Context, id string) (*Object, error)
 	GetObjectByKey(ctx context.Context, key string) (*Object, error)
 	GetProjectByKeyOrSlug(ctx context.Context, ref string) (*Project, error)

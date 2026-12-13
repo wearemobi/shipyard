@@ -107,6 +107,7 @@ type Link struct {
 type Activity struct {
 	ID        string  `json:"id"`
 	OID       *string `json:"oid,omitempty"`
+	ObjectKey *string `json:"object_key,omitempty"`
 	Actor     string  `json:"actor"`
 	Action    string  `json:"action"`
 	Field     *string `json:"field,omitempty"`

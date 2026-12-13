@@ -178,6 +178,14 @@ func (r *reader) IsValidStatus(ctx context.Context, objectType core.ObjectType, 
 	return valid != 0, nil
 }
 
+func (r *reader) ListValidStatuses(ctx context.Context, objectType core.ObjectType) ([]string, error) {
+	statuses, err := r.q.ListValidStatuses(ctx, string(objectType))
+	if err != nil {
+		return nil, fmt.Errorf("list valid statuses for %q: %w", objectType, mapError(err))
+	}
+	return statuses, nil
+}
+
 func (r *reader) GetObjectByID(ctx context.Context, id string) (*core.Object, error) {
 	row, err := r.q.GetObjectByID(ctx, id)
 	if err != nil {
@@ -452,6 +460,7 @@ func (r *reader) ListActivity(ctx context.Context, oid *string, limit int) ([]co
 		activities = append(activities, core.Activity{
 			ID:        row.ID,
 			OID:       nullStringPointer(row.Oid),
+			ObjectKey: nullStringPointer(row.ObjectKey),
 			Actor:     row.Actor,
 			Action:    row.Action,
 			Field:     nullStringPointer(row.Field),

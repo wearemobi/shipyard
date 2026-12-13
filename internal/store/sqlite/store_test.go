@@ -620,3 +620,94 @@ func TestLinkUniqueness(t *testing.T) {
 		t.Fatalf("second DeleteLink() error = %v, want ErrNotFound", err)
 	}
 }
+
+func TestListActivityIncludesObjectKey(t *testing.T) {
+	t.Parallel()
+
+	store := openTestStore(t)
+	seedUser(t, store, "alice")
+	ctx := t.Context()
+
+	issue := core.Issue{
+		Object:    testObject("obj-issue-1", "ISSUE-001", core.TypeIssue, "Issue one", "alice", "open", testTimestamp),
+		IssueType: core.IssueFeature,
+	}
+	insertIssue(t, store, issue)
+
+	issueOID := issue.ID
+	err := store.Write(ctx, func(tx core.Transaction) error {
+		summary := "ISSUE-001"
+		return tx.InsertActivity(ctx, core.Activity{
+			ID:        "act-1",
+			OID:       &issueOID,
+			Actor:     "alice",
+			Action:    "create",
+			Summary:   &summary,
+			CreatedAt: testTimestamp,
+		})
+	})
+	if err != nil {
+		t.Fatalf("InsertActivity() error = %v", err)
+	}
+
+	// Activity with no object reference should return a nil ObjectKey.
+	err = store.Write(ctx, func(tx core.Transaction) error {
+		return tx.InsertActivity(ctx, core.Activity{
+			ID:        "act-2",
+			Actor:     "alice",
+			Action:    "system",
+			CreatedAt: "2026-01-02T03:04:06Z",
+		})
+	})
+	if err != nil {
+		t.Fatalf("InsertActivity(nil oid) error = %v", err)
+	}
+
+	activities, err := store.ListActivity(ctx, nil, 10)
+	if err != nil {
+		t.Fatalf("ListActivity() error = %v", err)
+	}
+	if len(activities) != 2 {
+		t.Fatalf("len(activities) = %d, want 2", len(activities))
+	}
+
+	// Newest first.
+	if activities[0].ID != "act-2" {
+		t.Fatalf("activities[0].ID = %q, want act-2", activities[0].ID)
+	}
+	if activities[0].ObjectKey != nil {
+		t.Fatalf("activities[0].ObjectKey = %v, want nil", *activities[0].ObjectKey)
+	}
+
+	if activities[1].ID != "act-1" {
+		t.Fatalf("activities[1].ID = %q, want act-1", activities[1].ID)
+	}
+	if activities[1].ObjectKey == nil || *activities[1].ObjectKey != "ISSUE-001" {
+		t.Fatalf("activities[1].ObjectKey = %v, want ISSUE-001", activities[1].ObjectKey)
+	}
+}
+
+func TestListValidStatuses(t *testing.T) {
+	t.Parallel()
+
+	store := openTestStore(t)
+	ctx := t.Context()
+
+	statuses, err := store.ListValidStatuses(ctx, core.TypeTask)
+	if err != nil {
+		t.Fatalf("ListValidStatuses(task) error = %v", err)
+	}
+	want := []string{"open", "in_progress", "in_review", "done", "canceled"}
+	if strings.Join(statuses, ",") != strings.Join(want, ",") {
+		t.Fatalf("task statuses = %v, want %v", statuses, want)
+	}
+
+	issueStatuses, err := store.ListValidStatuses(ctx, core.TypeIssue)
+	if err != nil {
+		t.Fatalf("ListValidStatuses(issue) error = %v", err)
+	}
+	wantIssue := []string{"triage", "open", "in_progress", "done", "canceled"}
+	if strings.Join(issueStatuses, ",") != strings.Join(wantIssue, ",") {
+		t.Fatalf("issue statuses = %v, want %v", issueStatuses, wantIssue)
+	}
+}

@@ -48,6 +48,10 @@ func newLogCmd(rt *runtime) *cobra.Command {
 func writeLog(w io.Writer, activities []core.Activity) error {
 	rows := make([][]string, 0, len(activities))
 	for _, activity := range activities {
+		objectRef := stringOrEmpty(activity.ObjectKey)
+		if objectRef == "" {
+			objectRef = stringOrEmpty(activity.OID)
+		}
 		rows = append(rows, []string{
 			activity.CreatedAt,
 			activity.Actor,
@@ -56,7 +60,7 @@ func writeLog(w io.Writer, activities []core.Activity) error {
 			stringOrEmpty(activity.OldVal),
 			stringOrEmpty(activity.NewVal),
 			stringOrEmpty(activity.Summary),
-			stringOrEmpty(activity.OID),
+			objectRef,
 		})
 	}
 	return writeTable(w, []string{"CREATED_AT", "ACTOR", "ACTION", "FIELD", "OLD", "NEW", "SUMMARY", "OBJECT"}, rows)

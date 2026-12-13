@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 
@@ -780,4 +781,40 @@ func hasLink(links []core.Link, dstOID string, linkType core.LinkType) bool {
 		}
 	}
 	return false
+}
+
+func TestInvalidStatusErrorIncludesValidStatuses(t *testing.T) {
+	ctx := context.Background()
+	store := newStore(t)
+	app := newApp(t, store, "alice")
+	project := mustCreateProject(t, app)
+
+	_, err := app.UpdateObject(ctx, core.UpdateObjectInput{
+		Key:    project.Key,
+		Status: ptr("bogus"),
+	})
+	if !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput, got %v", err)
+	}
+	if err == nil || !strings.Contains(err.Error(), "(valid: active, paused, archived)") {
+		t.Fatalf("expected error to list valid project statuses, got %v", err)
+	}
+
+	issue, err := app.CreateIssue(ctx, core.CreateIssueInput{
+		ProjectRef: project.Key,
+		IssueType:  core.IssueBug,
+		Title:      "Bug",
+	})
+	mustNoError(t, err, "create issue")
+
+	_, err = app.UpdateObject(ctx, core.UpdateObjectInput{
+		Key:    issue.Item.Key,
+		Status: ptr("nope"),
+	})
+	if !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput, got %v", err)
+	}
+	if err == nil || !strings.Contains(err.Error(), "(valid: triage, open, in_progress, done, canceled)") {
+		t.Fatalf("expected error to list valid issue statuses, got %v", err)
+	}
 }

@@ -31,12 +31,13 @@ type Querier interface {
 	InsertSprint(ctx context.Context, arg InsertSprintParams) error
 	InsertTask(ctx context.Context, arg InsertTaskParams) error
 	IsValidStatus(ctx context.Context, arg IsValidStatusParams) (int64, error)
-	ListActivity(ctx context.Context, arg ListActivityParams) ([]ActivityLog, error)
+	ListActivity(ctx context.Context, arg ListActivityParams) ([]ListActivityRow, error)
 	ListLinks(ctx context.Context, oid string) ([]Link, error)
 	ListObjects(ctx context.Context, arg ListObjectsParams) ([]Object, error)
 	ListProjects(ctx context.Context) ([]ListProjectsRow, error)
 	ListSprints(ctx context.Context) ([]ListSprintsRow, error)
 	ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTasksRow, error)
+	ListValidStatuses(ctx context.Context, type_ string) ([]string, error)
 	ReleaseTask(ctx context.Context, arg ReleaseTaskParams) (int64, error)
 	SearchObjects(ctx context.Context, arg SearchObjectsParams) ([]Object, error)
 	UpdateIssue(ctx context.Context, arg UpdateIssueParams) (int64, error)

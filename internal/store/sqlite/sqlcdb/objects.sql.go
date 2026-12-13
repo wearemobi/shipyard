@@ -232,6 +232,36 @@ func (q *Queries) ListObjects(ctx context.Context, arg ListObjectsParams) ([]Obj
 	return items, nil
 }
 
+const listValidStatuses = `-- name: ListValidStatuses :many
+SELECT status
+FROM type_statuses
+WHERE type = ?1
+ORDER BY rowid
+`
+
+func (q *Queries) ListValidStatuses(ctx context.Context, type_ string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listValidStatuses, type_)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var status string
+		if err := rows.Scan(&status); err != nil {
+			return nil, err
+		}
+		items = append(items, status)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const searchObjects = `-- name: SearchObjects :many
 SELECT id, type, key, title, namespace, status, release, author, assignee,
        version, metadata, archived_at, created_at, updated_at
