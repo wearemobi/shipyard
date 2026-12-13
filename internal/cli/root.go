@@ -96,6 +96,8 @@ func newRootCmd(rt *runtime) *cobra.Command {
 		newUnlinkCmd(rt),
 		newBoardCmd(rt),
 		newReviewCmd(rt),
+		newSearchCmd(rt),
+		newLogCmd(rt),
 	)
 	return root
 }
