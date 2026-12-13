@@ -1,0 +1,12 @@
+version: "2"
+sql:
+  - engine: "sqlite"
+    schema: "internal/store/sqlite/migrations/0001_init.sql"
+    queries: "internal/store/sqlite/queries"
+    gen:
+      go:
+        package: "sqlcdb"
+        out: "internal/store/sqlite/sqlcdb"
+        sql_package: "database/sql"
+        emit_interface: true
+        emit_empty_slices: true

@@ -1,0 +1,982 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"errors"
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/wearemobi/shipyard/internal/core"
+	"github.com/wearemobi/shipyard/internal/store/sqlite/sqlcdb"
+	sqlitedriver "modernc.org/sqlite"
+)
+
+//go:embed migrations/*.sql
+var migrationFS embed.FS
+
+const (
+	migrationFileName = "migrations/0001_init.sql"
+	schemaVersion     = 1
+	defaultPageLimit  = 50
+	maxPageLimit      = 500
+)
+
+var _ core.Store = (*Store)(nil)
+
+// Store implementa core.Store sobre SQLite con WAL y escrituras serializadas.
+type Store struct {
+	db *sql.DB
+	*reader
+}
+
+// Open abre (o crea) la base SQLite, aplica PRAGMAs por conexión y prepara el pool.
+func Open(ctx context.Context, dbPath string) (*Store, error) {
+	if strings.TrimSpace(dbPath) == "" {
+		return nil, fmt.Errorf("open sqlite: empty database path: %w", core.ErrInvalidInput)
+	}
+
+	absolutePath, err := filepath.Abs(dbPath)
+	if err != nil {
+		return nil, fmt.Errorf("resolve database path %q: %w", dbPath, err)
+	}
+
+	dsn := (&url.URL{
+		Scheme: "file",
+		Path:   filepath.ToSlash(absolutePath),
+		RawQuery: url.Values{
+			"_pragma": {"journal_mode(WAL)", "foreign_keys(ON)", "busy_timeout(5000)"},
+			"_txlock": {"immediate"},
+		}.Encode(),
+	}).String()
+
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite database %q: %w", dbPath, err)
+	}
+
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+
+	if err := db.PingContext(ctx); err != nil {
+		if closeErr := db.Close(); closeErr != nil {
+			return nil, errors.Join(
+				fmt.Errorf("ping sqlite database %q: %w", dbPath, mapError(err)),
+				fmt.Errorf("close sqlite database %q: %w", dbPath, closeErr),
+			)
+		}
+		return nil, fmt.Errorf("ping sqlite database %q: %w", dbPath, mapError(err))
+	}
+
+	return &Store{
+		db:     db,
+		reader: &reader{q: sqlcdb.New(db)},
+	}, nil
+}
+
+// Migrate aplica la migración inicial una sola vez usando PRAGMA user_version.
+func (s *Store) Migrate(ctx context.Context) error {
+	var currentVersion int
+	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&currentVersion); err != nil {
+		return fmt.Errorf("read schema version: %w", mapError(err))
+	}
+	if currentVersion >= schemaVersion {
+		return nil
+	}
+
+	schema, err := migrationFS.ReadFile(migrationFileName)
+	if err != nil {
+		return fmt.Errorf("read embedded migration %q: %w", migrationFileName, err)
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin migration transaction: %w", mapError(err))
+	}
+
+	if _, err := tx.ExecContext(ctx, string(schema)); err != nil {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil {
+			return errors.Join(
+				fmt.Errorf("apply migration %q: %w", migrationFileName, mapError(err)),
+				fmt.Errorf("rollback migration: %w", rollbackErr),
+			)
+		}
+		return fmt.Errorf("apply migration %q: %w", migrationFileName, mapError(err))
+	}
+
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil {
+			return errors.Join(
+				fmt.Errorf("set schema version %d: %w", schemaVersion, mapError(err)),
+				fmt.Errorf("rollback migration: %w", rollbackErr),
+			)
+		}
+		return fmt.Errorf("set schema version %d: %w", schemaVersion, mapError(err))
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit migration: %w", mapError(err))
+	}
+	return nil
+}
+
+// Write ejecuta fn dentro de una transacción exclusiva BEGIN IMMEDIATE.
+func (s *Store) Write(ctx context.Context, fn func(tx core.Transaction) error) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin write transaction: %w", mapError(err))
+	}
+
+	committed := false
+	defer func() {
+		if committed {
+			return
+		}
+		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
+			err = errors.Join(err, fmt.Errorf("rollback write transaction: %w", rollbackErr))
+		}
+	}()
+
+	queries := sqlcdb.New(tx)
+	txStore := &txStore{reader: &reader{q: queries}}
+	if err := fn(txStore); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit write transaction: %w", mapError(err))
+	}
+	committed = true
+	return nil
+}
+
+// Close cierra el pool de conexiones SQLite.
+func (s *Store) Close() error {
+	if err := s.db.Close(); err != nil {
+		return fmt.Errorf("close sqlite store: %w", err)
+	}
+	return nil
+}
+
+// reader agrupa las consultas de solo lectura compartidas por Store y txStore.
+type reader struct {
+	q *sqlcdb.Queries
+}
+
+func (r *reader) IsValidStatus(ctx context.Context, objectType core.ObjectType, status string) (bool, error) {
+	valid, err := r.q.IsValidStatus(ctx, sqlcdb.IsValidStatusParams{
+		ObjectType: string(objectType),
+		Status:     status,
+	})
+	if err != nil {
+		return false, fmt.Errorf("check status %q for %q: %w", status, objectType, mapError(err))
+	}
+	return valid != 0, nil
+}
+
+func (r *reader) GetObjectByID(ctx context.Context, id string) (*core.Object, error) {
+	row, err := r.q.GetObjectByID(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("get object by id %q: %w", id, mapError(err))
+	}
+	object := objectFromRow(row)
+	return &object, nil
+}
+
+func (r *reader) GetObjectByKey(ctx context.Context, key string) (*core.Object, error) {
+	row, err := r.q.GetObjectByKey(ctx, key)
+	if err != nil {
+		return nil, fmt.Errorf("get object by key %q: %w", key, mapError(err))
+	}
+	object := objectFromRow(row)
+	return &object, nil
+}
+
+func (r *reader) GetProjectByKeyOrSlug(ctx context.Context, ref string) (*core.Project, error) {
+	row, err := r.q.GetProjectByKey(ctx, ref)
+	if err == nil {
+		project := core.Project{
+			Object:  objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+			Slug:    row.Slug,
+			RepoURL: nullStringPointer(row.RepoUrl),
+		}
+		return &project, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("get project by key %q: %w", ref, mapError(err))
+	}
+
+	slugRow, err := r.q.GetProjectBySlug(ctx, ref)
+	if err != nil {
+		return nil, fmt.Errorf("get project by key or slug %q: %w", ref, mapError(err))
+	}
+
+	project := core.Project{
+		Object:  objectFromFields(slugRow.ID, slugRow.Type, slugRow.Key, slugRow.Title, slugRow.Namespace, slugRow.Status, slugRow.Release, slugRow.Author, slugRow.Assignee, slugRow.Version, slugRow.Metadata, slugRow.ArchivedAt, slugRow.CreatedAt, slugRow.UpdatedAt),
+		Slug:    slugRow.Slug,
+		RepoURL: nullStringPointer(slugRow.RepoUrl),
+	}
+	return &project, nil
+}
+
+func (r *reader) GetIssueByKey(ctx context.Context, key string) (*core.Issue, error) {
+	row, err := r.q.GetIssueByKey(ctx, key)
+	if err != nil {
+		return nil, fmt.Errorf("get issue by key %q: %w", key, mapError(err))
+	}
+
+	issue := core.Issue{
+		Object:    objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+		IssueType: core.IssueType(row.IssueType),
+	}
+	return &issue, nil
+}
+
+func (r *reader) GetTaskByKey(ctx context.Context, key string) (*core.Task, error) {
+	row, err := r.q.GetTaskByKey(ctx, key)
+	if err != nil {
+		return nil, fmt.Errorf("get task by key %q: %w", key, mapError(err))
+	}
+
+	task := core.Task{
+		Object:      objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+		TaskType:    core.TaskType(row.TaskType),
+		ExternalRef: nullStringPointer(row.ExternalRef),
+	}
+	return &task, nil
+}
+
+func (r *reader) GetSprintByKey(ctx context.Context, key string) (*core.Sprint, error) {
+	row, err := r.q.GetSprintByKey(ctx, key)
+	if err != nil {
+		return nil, fmt.Errorf("get sprint by key %q: %w", key, mapError(err))
+	}
+
+	sprint := core.Sprint{
+		Object:     objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+		Goal:       row.Goal,
+		Acceptance: nullStringPointer(row.Acceptance),
+		StartsAt:   nullStringPointer(row.StartsAt),
+		EndsAt:     nullStringPointer(row.EndsAt),
+	}
+	return &sprint, nil
+}
+
+func (r *reader) ListProjects(ctx context.Context) ([]core.Project, error) {
+	rows, err := r.q.ListProjects(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list projects: %w", mapError(err))
+	}
+
+	projects := make([]core.Project, 0, len(rows))
+	for _, row := range rows {
+		projects = append(projects, core.Project{
+			Object:  objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+			Slug:    row.Slug,
+			RepoURL: nullStringPointer(row.RepoUrl),
+		})
+	}
+	return projects, nil
+}
+
+func (r *reader) ListSprints(ctx context.Context) ([]core.Sprint, error) {
+	rows, err := r.q.ListSprints(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list sprints: %w", mapError(err))
+	}
+
+	sprints := make([]core.Sprint, 0, len(rows))
+	for _, row := range rows {
+		sprints = append(sprints, core.Sprint{
+			Object:     objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+			Goal:       row.Goal,
+			Acceptance: nullStringPointer(row.Acceptance),
+			StartsAt:   nullStringPointer(row.StartsAt),
+			EndsAt:     nullStringPointer(row.EndsAt),
+		})
+	}
+	return sprints, nil
+}
+
+func (r *reader) ListObjects(ctx context.Context, filter core.ListFilter) (core.Page[core.Object], error) {
+	filter, err := normalizeFilter(filter)
+	if err != nil {
+		return core.Page[core.Object]{}, err
+	}
+
+	rows, err := r.q.ListObjects(ctx, sqlcdb.ListObjectsParams{
+		ObjectType: optionalObjectType(filter.Type),
+		Status:     optionalString(filter.Status),
+		Namespace:  optionalString(filter.Namespace),
+		Release:    optionalString(filter.Release),
+		Assignee:   optionalString(filter.Assignee),
+		ProjectID:  optionalString(filter.ProjectID),
+		SprintID:   optionalString(filter.SprintID),
+	})
+	if err != nil {
+		return core.Page[core.Object]{}, fmt.Errorf("list objects: %w", mapError(err))
+	}
+
+	objects := make([]core.Object, 0, len(rows))
+	for _, row := range rows {
+		objects = append(objects, objectFromRow(row))
+	}
+	sortObjects(objects, filter.SortBy, filter.SortDesc)
+	return paginate(objects, filter.Limit, filter.Offset), nil
+}
+
+func (r *reader) ListTasks(ctx context.Context, filter core.ListFilter, taskType *core.TaskType) (core.Page[core.Task], error) {
+	filter, err := normalizeFilter(filter)
+	if err != nil {
+		return core.Page[core.Task]{}, err
+	}
+
+	rows, err := r.q.ListTasks(ctx, sqlcdb.ListTasksParams{
+		TaskType:   optionalTaskType(taskType),
+		ObjectType: optionalObjectType(filter.Type),
+		Status:     optionalString(filter.Status),
+		Namespace:  optionalString(filter.Namespace),
+		Release:    optionalString(filter.Release),
+		Assignee:   optionalString(filter.Assignee),
+		ProjectID:  optionalString(filter.ProjectID),
+		SprintID:   optionalString(filter.SprintID),
+	})
+	if err != nil {
+		return core.Page[core.Task]{}, fmt.Errorf("list tasks: %w", mapError(err))
+	}
+
+	tasks := make([]core.Task, 0, len(rows))
+	for _, row := range rows {
+		tasks = append(tasks, core.Task{
+			Object:      objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+			TaskType:    core.TaskType(row.TaskType),
+			ExternalRef: nullStringPointer(row.ExternalRef),
+		})
+	}
+	sortTasks(tasks, filter.SortBy, filter.SortDesc)
+	return paginate(tasks, filter.Limit, filter.Offset), nil
+}
+
+func (r *reader) GetContent(ctx context.Context, oid string, version *int) (*core.Content, error) {
+	var (
+		row sqlcdb.Content
+		err error
+	)
+	if version == nil {
+		row, err = r.q.GetLatestContent(ctx, oid)
+	} else {
+		row, err = r.q.GetContentByVersion(ctx, sqlcdb.GetContentByVersionParams{
+			Oid:     oid,
+			Version: int64(*version),
+		})
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get content for object %q: %w", oid, mapError(err))
+	}
+
+	content := core.Content{
+		ID:          row.ID,
+		OID:         row.Oid,
+		Version:     int(row.Version),
+		ContentType: core.ContentType(row.ContentType),
+		Body:        row.Body,
+		Author:      row.Author,
+		CreatedAt:   row.CreatedAt,
+	}
+	return &content, nil
+}
+
+func (r *reader) ListLinks(ctx context.Context, oid string) ([]core.Link, error) {
+	rows, err := r.q.ListLinks(ctx, oid)
+	if err != nil {
+		return nil, fmt.Errorf("list links for object %q: %w", oid, mapError(err))
+	}
+
+	links := make([]core.Link, 0, len(rows))
+	for _, row := range rows {
+		links = append(links, linkFromRow(row))
+	}
+	return links, nil
+}
+
+func (r *reader) SearchObjects(ctx context.Context, query string, filter core.ListFilter) (core.Page[core.Object], error) {
+	filter, err := normalizeFilter(filter)
+	if err != nil {
+		return core.Page[core.Object]{}, err
+	}
+
+	rows, err := r.q.SearchObjects(ctx, sqlcdb.SearchObjectsParams{
+		Query:      sql.NullString{String: query, Valid: true},
+		ObjectType: optionalObjectType(filter.Type),
+		Status:     optionalString(filter.Status),
+		Namespace:  optionalString(filter.Namespace),
+		Release:    optionalString(filter.Release),
+		Assignee:   optionalString(filter.Assignee),
+		ProjectID:  optionalString(filter.ProjectID),
+		SprintID:   optionalString(filter.SprintID),
+	})
+	if err != nil {
+		return core.Page[core.Object]{}, fmt.Errorf("search objects %q: %w", query, mapError(err))
+	}
+
+	objects := make([]core.Object, 0, len(rows))
+	for _, row := range rows {
+		objects = append(objects, objectFromRow(row))
+	}
+	sortObjects(objects, filter.SortBy, filter.SortDesc)
+	return paginate(objects, filter.Limit, filter.Offset), nil
+}
+
+func (r *reader) ListActivity(ctx context.Context, oid *string, limit int) ([]core.Activity, error) {
+	if limit <= 0 {
+		limit = defaultPageLimit
+	}
+	if limit > maxPageLimit {
+		limit = maxPageLimit
+	}
+
+	rows, err := r.q.ListActivity(ctx, sqlcdb.ListActivityParams{
+		Oid:   optionalString(oid),
+		Limit: int64(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list activity: %w", mapError(err))
+	}
+
+	activities := make([]core.Activity, 0, len(rows))
+	for _, row := range rows {
+		activities = append(activities, core.Activity{
+			ID:        row.ID,
+			OID:       nullStringPointer(row.Oid),
+			Actor:     row.Actor,
+			Action:    row.Action,
+			Field:     nullStringPointer(row.Field),
+			OldVal:    nullStringPointer(row.OldVal),
+			NewVal:    nullStringPointer(row.NewVal),
+			Summary:   nullStringPointer(row.Summary),
+			CreatedAt: row.CreatedAt,
+		})
+	}
+	return activities, nil
+}
+
+// txStore implementa core.Transaction sobre una conexión ya abierta en BEGIN IMMEDIATE.
+type txStore struct {
+	*reader
+}
+
+var _ core.Transaction = (*txStore)(nil)
+
+func (t *txStore) NextSequence(ctx context.Context, objectType core.ObjectType) (int, error) {
+	value, err := t.q.BumpSequence(ctx, string(objectType))
+	if err != nil {
+		return 0, fmt.Errorf("next sequence for %q: %w", objectType, mapError(err))
+	}
+	return int(value), nil
+}
+
+func (t *txStore) InsertObject(ctx context.Context, object core.Object) error {
+	if object.Version <= 0 {
+		object.Version = 1
+	}
+
+	err := t.q.InsertObject(ctx, sqlcdb.InsertObjectParams{
+		ID:         object.ID,
+		ObjectType: string(object.Type),
+		ObjectKey:  object.Key,
+		Title:      object.Title,
+		Namespace:  pointerNullString(object.Namespace),
+		Status:     object.Status,
+		Release:    pointerNullString(object.Release),
+		Author:     object.Author,
+		Assignee:   pointerNullString(object.Assignee),
+		Version:    int64(object.Version),
+		Metadata:   pointerNullString(object.Metadata),
+		ArchivedAt: pointerNullString(object.ArchivedAt),
+		CreatedAt:  object.CreatedAt,
+		UpdatedAt:  object.UpdatedAt,
+	})
+	if err != nil {
+		return fmt.Errorf("insert object %q: %w", object.Key, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) UpdateObject(ctx context.Context, object core.Object, expectedVersion int) error {
+	affected, err := t.q.UpdateObject(ctx, sqlcdb.UpdateObjectParams{
+		Title:           object.Title,
+		Namespace:       pointerNullString(object.Namespace),
+		Status:          object.Status,
+		Release:         pointerNullString(object.Release),
+		Assignee:        pointerNullString(object.Assignee),
+		Metadata:        pointerNullString(object.Metadata),
+		ArchivedAt:      pointerNullString(object.ArchivedAt),
+		UpdatedAt:       object.UpdatedAt,
+		ID:              object.ID,
+		ExpectedVersion: int64(expectedVersion),
+	})
+	if err != nil {
+		return fmt.Errorf("update object %q: %w", object.ID, mapError(err))
+	}
+	if affected > 0 {
+		return nil
+	}
+
+	if _, lookupErr := t.q.GetObjectByID(ctx, object.ID); lookupErr != nil {
+		return fmt.Errorf("update object %q: %w", object.ID, mapError(lookupErr))
+	}
+	return fmt.Errorf("update object %q at version %d: %w", object.ID, expectedVersion, core.ErrConflict)
+}
+
+func (t *txStore) InsertProject(ctx context.Context, project core.Project) error {
+	err := t.q.InsertProject(ctx, sqlcdb.InsertProjectParams{
+		Oid:     project.ID,
+		Slug:    project.Slug,
+		RepoUrl: pointerNullString(project.RepoURL),
+	})
+	if err != nil {
+		return fmt.Errorf("insert project %q: %w", project.Key, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) UpdateProject(ctx context.Context, project core.Project) error {
+	affected, err := t.q.UpdateProject(ctx, sqlcdb.UpdateProjectParams{
+		Slug:    project.Slug,
+		RepoUrl: pointerNullString(project.RepoURL),
+		Oid:     project.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("update project %q: %w", project.Key, mapError(err))
+	}
+	if affected == 0 {
+		return fmt.Errorf("update project %q: %w", project.Key, core.ErrNotFound)
+	}
+	return nil
+}
+
+func (t *txStore) InsertIssue(ctx context.Context, issue core.Issue) error {
+	err := t.q.InsertIssue(ctx, sqlcdb.InsertIssueParams{
+		Oid:       issue.ID,
+		IssueType: string(issue.IssueType),
+	})
+	if err != nil {
+		return fmt.Errorf("insert issue %q: %w", issue.Key, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) UpdateIssue(ctx context.Context, issue core.Issue) error {
+	affected, err := t.q.UpdateIssue(ctx, sqlcdb.UpdateIssueParams{
+		IssueType: string(issue.IssueType),
+		Oid:       issue.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("update issue %q: %w", issue.Key, mapError(err))
+	}
+	if affected == 0 {
+		return fmt.Errorf("update issue %q: %w", issue.Key, core.ErrNotFound)
+	}
+	return nil
+}
+
+func (t *txStore) InsertTask(ctx context.Context, task core.Task) error {
+	err := t.q.InsertTask(ctx, sqlcdb.InsertTaskParams{
+		Oid:         task.ID,
+		TaskType:    string(task.TaskType),
+		ExternalRef: pointerNullString(task.ExternalRef),
+	})
+	if err != nil {
+		return fmt.Errorf("insert task %q: %w", task.Key, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) UpdateTask(ctx context.Context, task core.Task) error {
+	affected, err := t.q.UpdateTask(ctx, sqlcdb.UpdateTaskParams{
+		TaskType:    string(task.TaskType),
+		ExternalRef: pointerNullString(task.ExternalRef),
+		Oid:         task.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("update task %q: %w", task.Key, mapError(err))
+	}
+	if affected == 0 {
+		return fmt.Errorf("update task %q: %w", task.Key, core.ErrNotFound)
+	}
+	return nil
+}
+
+func (t *txStore) ClaimTask(ctx context.Context, oid string, assignee string, now string) error {
+	affected, err := t.q.ClaimTask(ctx, sqlcdb.ClaimTaskParams{
+		Assignee:  sql.NullString{String: assignee, Valid: true},
+		UpdatedAt: now,
+		Oid:       oid,
+	})
+	if err != nil {
+		return fmt.Errorf("claim task %q: %w", oid, mapError(err))
+	}
+	if affected > 0 {
+		return nil
+	}
+
+	object, lookupErr := t.q.GetObjectByID(ctx, oid)
+	if lookupErr != nil {
+		return fmt.Errorf("claim task %q: %w", oid, mapError(lookupErr))
+	}
+	if object.Type != string(core.TypeTask) {
+		return fmt.Errorf("claim task %q: %w", oid, core.ErrNotFound)
+	}
+	return fmt.Errorf("claim task %q: %w", oid, core.ErrConflict)
+}
+
+func (t *txStore) ReleaseTask(ctx context.Context, oid string, now string) error {
+	affected, err := t.q.ReleaseTask(ctx, sqlcdb.ReleaseTaskParams{
+		UpdatedAt: now,
+		Oid:       oid,
+	})
+	if err != nil {
+		return fmt.Errorf("release task %q: %w", oid, mapError(err))
+	}
+	if affected == 0 {
+		return fmt.Errorf("release task %q: %w", oid, core.ErrNotFound)
+	}
+	return nil
+}
+
+func (t *txStore) InsertSprint(ctx context.Context, sprint core.Sprint) error {
+	err := t.q.InsertSprint(ctx, sqlcdb.InsertSprintParams{
+		Oid:        sprint.ID,
+		Goal:       sprint.Goal,
+		Acceptance: pointerNullString(sprint.Acceptance),
+		StartsAt:   pointerNullString(sprint.StartsAt),
+		EndsAt:     pointerNullString(sprint.EndsAt),
+	})
+	if err != nil {
+		return fmt.Errorf("insert sprint %q: %w", sprint.Key, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) UpdateSprint(ctx context.Context, sprint core.Sprint) error {
+	affected, err := t.q.UpdateSprint(ctx, sqlcdb.UpdateSprintParams{
+		Goal:       sprint.Goal,
+		Acceptance: pointerNullString(sprint.Acceptance),
+		StartsAt:   pointerNullString(sprint.StartsAt),
+		EndsAt:     pointerNullString(sprint.EndsAt),
+		Oid:        sprint.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("update sprint %q: %w", sprint.Key, mapError(err))
+	}
+	if affected == 0 {
+		return fmt.Errorf("update sprint %q: %w", sprint.Key, core.ErrNotFound)
+	}
+	return nil
+}
+
+func (t *txStore) InsertContent(ctx context.Context, content core.Content) error {
+	if !isValidContentType(content.ContentType) {
+		return fmt.Errorf("insert content %q: invalid content type %q: %w", content.ID, content.ContentType, core.ErrInvalidInput)
+	}
+
+	err := t.q.InsertContent(ctx, sqlcdb.InsertContentParams{
+		ID:          content.ID,
+		Oid:         content.OID,
+		Version:     int64(content.Version),
+		ContentType: string(content.ContentType),
+		Body:        content.Body,
+		Author:      content.Author,
+		CreatedAt:   content.CreatedAt,
+	})
+	if err != nil {
+		return fmt.Errorf("insert content %q: %w", content.ID, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) InsertLink(ctx context.Context, link core.Link) error {
+	if !isValidLinkType(link.LinkType) {
+		return fmt.Errorf("insert link %q: invalid link type %q: %w", link.ID, link.LinkType, core.ErrInvalidInput)
+	}
+
+	err := t.q.InsertLink(ctx, sqlcdb.InsertLinkParams{
+		ID:        link.ID,
+		SrcOid:    link.SrcOID,
+		DstOid:    link.DstOID,
+		LinkType:  string(link.LinkType),
+		CreatedAt: link.CreatedAt,
+	})
+	if err != nil {
+		return fmt.Errorf("insert link %q: %w", link.ID, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) DeleteLink(ctx context.Context, srcOID string, linkType core.LinkType, dstOID string) error {
+	if !isValidLinkType(linkType) {
+		return fmt.Errorf("delete link: invalid link type %q: %w", linkType, core.ErrInvalidInput)
+	}
+
+	affected, err := t.q.DeleteLink(ctx, sqlcdb.DeleteLinkParams{
+		SrcOid:   srcOID,
+		LinkType: string(linkType),
+		DstOid:   dstOID,
+	})
+	if err != nil {
+		return fmt.Errorf("delete link %q -> %q: %w", srcOID, dstOID, mapError(err))
+	}
+	if affected == 0 {
+		return fmt.Errorf("delete link %q -> %q: %w", srcOID, dstOID, core.ErrNotFound)
+	}
+	return nil
+}
+
+func (t *txStore) InsertActivity(ctx context.Context, activity core.Activity) error {
+	err := t.q.InsertActivity(ctx, sqlcdb.InsertActivityParams{
+		ID:        activity.ID,
+		Oid:       pointerNullString(activity.OID),
+		Actor:     activity.Actor,
+		Action:    activity.Action,
+		Field:     pointerNullString(activity.Field),
+		OldVal:    pointerNullString(activity.OldVal),
+		NewVal:    pointerNullString(activity.NewVal),
+		Summary:   pointerNullString(activity.Summary),
+		CreatedAt: activity.CreatedAt,
+	})
+	if err != nil {
+		return fmt.Errorf("insert activity %q: %w", activity.ID, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) EnsureUser(ctx context.Context, handle string, now string) error {
+	err := t.q.EnsureUser(ctx, sqlcdb.EnsureUserParams{
+		Handle:    handle,
+		CreatedAt: now,
+	})
+	if err != nil {
+		return fmt.Errorf("ensure user %q: %w", handle, mapError(err))
+	}
+	return nil
+}
+
+func objectFromRow(row sqlcdb.Object) core.Object {
+	return objectFromFields(
+		row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release,
+		row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt,
+		row.CreatedAt, row.UpdatedAt,
+	)
+}
+
+func objectFromFields(
+	id string,
+	objectType string,
+	key string,
+	title string,
+	namespace sql.NullString,
+	status string,
+	release sql.NullString,
+	author string,
+	assignee sql.NullString,
+	version int64,
+	metadata sql.NullString,
+	archivedAt sql.NullString,
+	createdAt string,
+	updatedAt string,
+) core.Object {
+	return core.Object{
+		ID:         id,
+		Type:       core.ObjectType(objectType),
+		Key:        key,
+		Title:      title,
+		Namespace:  nullStringPointer(namespace),
+		Status:     status,
+		Release:    nullStringPointer(release),
+		Author:     author,
+		Assignee:   nullStringPointer(assignee),
+		Version:    int(version),
+		Metadata:   nullStringPointer(metadata),
+		ArchivedAt: nullStringPointer(archivedAt),
+		CreatedAt:  createdAt,
+		UpdatedAt:  updatedAt,
+	}
+}
+
+func linkFromRow(row sqlcdb.Link) core.Link {
+	return core.Link{
+		ID:        row.ID,
+		SrcOID:    row.SrcOid,
+		DstOID:    row.DstOid,
+		LinkType:  core.LinkType(row.LinkType),
+		CreatedAt: row.CreatedAt,
+	}
+}
+
+func pointerNullString(value *string) sql.NullString {
+	if value == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *value, Valid: true}
+}
+
+func nullStringPointer(value sql.NullString) *string {
+	if !value.Valid {
+		return nil
+	}
+	return &value.String
+}
+
+func optionalString(value *string) any {
+	if value == nil {
+		return nil
+	}
+	return *value
+}
+
+func optionalObjectType(value *core.ObjectType) any {
+	if value == nil {
+		return nil
+	}
+	return string(*value)
+}
+
+func optionalTaskType(value *core.TaskType) any {
+	if value == nil {
+		return nil
+	}
+	return string(*value)
+}
+
+func isValidLinkType(linkType core.LinkType) bool {
+	switch linkType {
+	case core.LinkLinksTo, core.LinkBlocks, core.LinkDuplicates, core.LinkSupersedes:
+		return true
+	default:
+		return false
+	}
+}
+
+func isValidContentType(contentType core.ContentType) bool {
+	switch contentType {
+	case core.ContentMarkdown, core.ContentJSON, core.ContentText:
+		return true
+	default:
+		return false
+	}
+}
+
+func normalizeFilter(filter core.ListFilter) (core.ListFilter, error) {
+	// La allowlist de SortBy evita SQL dinámico; el orden y la paginación se
+	// aplican sobre el conjunto ya filtrado por la consulta tipada de sqlc.
+	if filter.SortBy == "" {
+		filter.SortBy = "created_at"
+	}
+	switch filter.SortBy {
+	case "created_at", "updated_at", "key", "status", "title":
+	default:
+		return core.ListFilter{}, fmt.Errorf("sort by %q: %w", filter.SortBy, core.ErrInvalidInput)
+	}
+
+	if filter.Limit <= 0 {
+		filter.Limit = defaultPageLimit
+	}
+	if filter.Limit > maxPageLimit {
+		filter.Limit = maxPageLimit
+	}
+	if filter.Offset < 0 {
+		filter.Offset = 0
+	}
+	return filter, nil
+}
+
+func sortObjects(objects []core.Object, sortBy string, descending bool) {
+	sort.SliceStable(objects, func(i, j int) bool {
+		comparison := compareObjects(objects[i], objects[j], sortBy)
+		if descending {
+			return comparison > 0
+		}
+		return comparison < 0
+	})
+}
+
+func sortTasks(tasks []core.Task, sortBy string, descending bool) {
+	sort.SliceStable(tasks, func(i, j int) bool {
+		comparison := compareObjects(tasks[i].Object, tasks[j].Object, sortBy)
+		if descending {
+			return comparison > 0
+		}
+		return comparison < 0
+	})
+}
+
+func compareObjects(left core.Object, right core.Object, sortBy string) int {
+	var comparison int
+	switch sortBy {
+	case "key":
+		comparison = strings.Compare(left.Key, right.Key)
+	case "title":
+		comparison = strings.Compare(left.Title, right.Title)
+	case "status":
+		comparison = strings.Compare(left.Status, right.Status)
+	case "updated_at":
+		comparison = strings.Compare(left.UpdatedAt, right.UpdatedAt)
+	default:
+		comparison = strings.Compare(left.CreatedAt, right.CreatedAt)
+	}
+	if comparison == 0 {
+		comparison = strings.Compare(left.ID, right.ID)
+	}
+	return comparison
+}
+
+func paginate[T any](items []T, limit int, offset int) core.Page[T] {
+	total := len(items)
+	if offset > total {
+		offset = total
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+
+	pageItems := items[offset:end]
+	if pageItems == nil {
+		pageItems = []T{}
+	}
+	return core.Page[T]{
+		Items:  pageItems,
+		Total:  total,
+		Limit:  limit,
+		Offset: offset,
+	}
+}
+
+func mapError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("sqlite: %w", core.ErrNotFound)
+	}
+
+	var sqliteErr *sqlitedriver.Error
+	if errors.As(err, &sqliteErr) {
+		switch sqliteErr.Code() & 0xff {
+		case 5, 6:
+			return fmt.Errorf("sqlite: %w", core.ErrLocked)
+		case 19:
+			switch sqliteErr.Code() {
+			case 1555, 2067:
+				return fmt.Errorf("sqlite: %w", core.ErrConflict)
+			default:
+				return fmt.Errorf("sqlite: %w", core.ErrInvalidInput)
+			}
+		}
+	}
+	return err
+}
