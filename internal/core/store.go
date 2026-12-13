@@ -1,0 +1,104 @@
+package core
+
+import "context"
+
+// Reader agrupa consultas de solo lectura (WAL concurrente, sin lock de escritura).
+type Reader interface {
+	IsValidStatus(ctx context.Context, t ObjectType, status string) (bool, error)
+	GetObjectByID(ctx context.Context, id string) (*Object, error)
+	GetObjectByKey(ctx context.Context, key string) (*Object, error)
+	GetProjectByKeyOrSlug(ctx context.Context, ref string) (*Project, error)
+	GetIssueByKey(ctx context.Context, key string) (*Issue, error)
+	GetTaskByKey(ctx context.Context, key string) (*Task, error)
+	GetSprintByKey(ctx context.Context, key string) (*Sprint, error)
+	ListProjects(ctx context.Context) ([]Project, error)
+	ListSprints(ctx context.Context) ([]Sprint, error)
+	ListObjects(ctx context.Context, filter ListFilter) (Page[Object], error)
+	ListTasks(ctx context.Context, filter ListFilter, taskType *TaskType) (Page[Task], error)
+	GetContent(ctx context.Context, oid string, version *int) (*Content, error)
+	ListLinks(ctx context.Context, oid string) ([]Link, error)
+	SearchObjects(ctx context.Context, query string, filter ListFilter) (Page[Object], error)
+	ListActivity(ctx context.Context, oid *string, limit int) ([]Activity, error)
+}
+
+// ObjectWriter gestiona la tabla base objects y las secuencias de keys.
+type ObjectWriter interface {
+	NextSequence(ctx context.Context, t ObjectType) (int, error)
+	InsertObject(ctx context.Context, o Object) error
+	UpdateObject(ctx context.Context, o Object, expectedVersion int) error
+}
+
+// ProjectWriter persiste atributos tipados de Project.
+type ProjectWriter interface {
+	InsertProject(ctx context.Context, p Project) error
+	UpdateProject(ctx context.Context, p Project) error
+}
+
+// IssueWriter persiste atributos tipados de Issue.
+type IssueWriter interface {
+	InsertIssue(ctx context.Context, i Issue) error
+	UpdateIssue(ctx context.Context, i Issue) error
+}
+
+// TaskWriter persiste atributos tipados de Task y asignación atómica (claim/release).
+type TaskWriter interface {
+	InsertTask(ctx context.Context, t Task) error
+	UpdateTask(ctx context.Context, t Task) error
+	ClaimTask(ctx context.Context, oid string, assignee string, now string) error
+	ReleaseTask(ctx context.Context, oid string, now string) error
+}
+
+// SprintWriter persiste atributos tipados de Sprint.
+type SprintWriter interface {
+	InsertSprint(ctx context.Context, s Sprint) error
+	UpdateSprint(ctx context.Context, s Sprint) error
+}
+
+// ContentWriter agrega revisiones inmutables en contents.
+type ContentWriter interface {
+	InsertContent(ctx context.Context, c Content) error
+}
+
+// LinkWriter crea y elimina enlaces direccionales entre Objects.
+type LinkWriter interface {
+	InsertLink(ctx context.Context, l Link) error
+	DeleteLink(ctx context.Context, srcOID string, linkType LinkType, dstOID string) error
+}
+
+// ActivityWriter registra eventos append-only en activity_log.
+type ActivityWriter interface {
+	InsertActivity(ctx context.Context, a Activity) error
+}
+
+// UserWriter garantiza la existencia del handle de usuario en users.
+type UserWriter interface {
+	EnsureUser(ctx context.Context, handle string, now string) error
+}
+
+// Writer agrupa los repositorios CRUD mutantes.
+type Writer interface {
+	ObjectWriter
+	ProjectWriter
+	IssueWriter
+	TaskWriter
+	SprintWriter
+	ContentWriter
+	LinkWriter
+	ActivityWriter
+	UserWriter
+}
+
+// Transaction combina lecturas consistentes (Reader) y escrituras (Writer)
+// dentro de una transacción exclusiva BEGIN IMMEDIATE.
+type Transaction interface {
+	Reader
+	Writer
+}
+
+// Store expone lecturas directas (Reader) y escrituras atómicas (Write).
+type Store interface {
+	Reader
+	Migrate(ctx context.Context) error
+	Write(ctx context.Context, fn func(tx Transaction) error) error
+	Close() error
+}
