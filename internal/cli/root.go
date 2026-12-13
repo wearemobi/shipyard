@@ -85,7 +85,18 @@ func newRootCmd(rt *runtime) *cobra.Command {
 	root.PersistentFlags().BoolVar(&rt.jsonMode, "json", false, "emit Response[T] JSON envelopes on stdout")
 	root.PersistentFlags().StringVar(&rt.user, "user", "", "acting user (--user > SY_USER > config.yaml)")
 
-	root.AddCommand(newInitCmd(rt), newProjectCmd(rt), newIssueCmd(rt), newSpecCmd(rt), newTaskCmd(rt))
+	root.AddCommand(
+		newInitCmd(rt),
+		newProjectCmd(rt),
+		newIssueCmd(rt),
+		newSpecCmd(rt),
+		newTaskCmd(rt),
+		newSprintCmd(rt),
+		newLinkCmd(rt),
+		newUnlinkCmd(rt),
+		newBoardCmd(rt),
+		newReviewCmd(rt),
+	)
 	return root
 }
 
