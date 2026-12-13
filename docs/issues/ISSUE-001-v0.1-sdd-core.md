@@ -5,7 +5,7 @@ issue_type: feature
 title: SDD Core, SQLite Store y CLI
 project: shipyard
 release: v0.1.0
-status: open
+status: done
 author: carlos
 ---
 
