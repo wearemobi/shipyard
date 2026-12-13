@@ -15,12 +15,26 @@ Suite de aceptación manual y automatizable (`--json`) sobre el binario compilad
 | ID | Modo | Status | Caso | Enfoque |
 | :--- | :---: | :---: | :--- | :--- |
 | `TESTCASE-001` | `automated` | `approved` | Iniciar un espacio de trabajo y usarlo desde cualquier carpeta del proyecto | `.shipyard/` y precedencia `--user` |
-| `TESTCASE-002` | `agentic` | `approved` | Crear un requerimiento, redactar su diseño y guardar nuevas versiones del texto | Flujo SDD (`Issue` → `Spec`) y `contents` |
-| `TESTCASE-003` | `agentic` | `approved` | Tomar una tarea, evitar que dos personas la reclamen a la vez y enviarla a revisión | `Task` (`claim`/`release`) y `sy review` |
+| `TESTCASE-002` | `automated` | `approved` | Crear un requerimiento, redactar su diseño y guardar nuevas versiones del texto | Flujo SDD (`Issue` → `Spec`) y `contents` |
+| `TESTCASE-003` | `automated` | `approved` | Tomar una tarea, evitar que dos personas la reclamen a la vez y enviarla a revisión | `Task` (`claim`/`release`) y `sy review` |
 | `TESTCASE-004` | `manual` | `approved` | Organizar el trabajo en un sprint, marcar bloqueos y ver el tablero | `Sprint`, `links_to`/`blocks` y `sy board` |
 | `TESTCASE-005` | `automated` | `approved` | Buscar ítems, ordenar resultados y revisar el historial de cambios | `sy search`, `SortBy` y `activity_log` |
 | `TESTCASE-006` | `automated` | `approved` | Evitar que dos personas sobrescriban cambios al mismo tiempo | `--if-version` y concurrencia SQLite |
 | `TESTCASE-007` | `automated` | `approved` | Recibir respuestas consistentes para automatizaciones y scripts | `--json` (`Response[T]`) y `ExitCode` |
+
+---
+
+## Prerrequisitos
+
+1. Compilar o instalar el binario `sy` siguiendo [README.md — Install](../../README.md#install).
+2. Verificar que `sy` esté disponible en `$PATH` (o agregar `./bin` al `PATH` si se compiló localmente):
+   ```bash
+   sy --help
+   ```
+3. Ejecutar la corrida en un directorio temporal vacío para no crear `.shipyard/` dentro del repositorio:
+   ```bash
+   cd "$(mktemp -d)"
+   ```
 
 ---
 

@@ -1,0 +1,9 @@
+# Compiled binaries
+/sy
+/bin/
+
+# Local ShipYard workspace and SQLite artifacts
+.shipyard/
+*.db
+*.db-wal
+*.db-shm

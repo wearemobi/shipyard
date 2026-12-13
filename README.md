@@ -4,7 +4,7 @@
 
 Built for both developers and AI agents in mind.
 
-> Design & `v0.1.0` SPECs approved — see the [roadmap](SHIPYARD.md#6-roadmap).
+> `v0.1.0` released — see the [roadmap](SHIPYARD.md#6-roadmap).
 
 ## Features
 
@@ -15,6 +15,34 @@ Built for both developers and AI agents in mind.
 - **Local-first:** a single binary and a local data file. No server or account needed.
 - **Built for people and agents:** readable output by default, `--json` everywhere, MCP planned.
 - **Markdown import/export** so you are never locked in.
+
+## Install
+
+Requires **Go 1.27+** (zero CGO; SQLite is embedded via `modernc.org/sqlite`).
+
+Install `sy` into your `$PATH` (`$GOBIN` / `$(go env GOPATH)/bin`):
+
+```bash
+go install ./cmd/sy
+```
+
+If `sy` is not found in your shell, make sure `$(go env GOPATH)/bin` is in your `PATH`:
+
+```bash
+export PATH="$(go env GOPATH)/bin:$PATH"
+```
+
+Or build a standalone local binary without installing:
+
+```bash
+CGO_ENABLED=0 go build -o ./bin/sy ./cmd/sy
+```
+
+Verify the binary:
+
+```bash
+sy --help
+```
 
 ## Quick look
 
@@ -36,7 +64,7 @@ sy board --project acme-web
 sy log --last 5
 ```
 
-> Planned interface; commands may change before the first release.
+> Tip: run inside a temporary directory (`cd "$(mktemp -d)"`) if you want to try the quick look without creating `.shipyard/` in your repo.
 
 ## Documentation
 
