@@ -45,10 +45,14 @@ func (q *Queries) InsertActivity(ctx context.Context, arg InsertActivityParams) 
 }
 
 const listActivity = `-- name: ListActivity :many
-SELECT id, oid, actor, action, field, old_val, new_val, summary, created_at
+SELECT activity_log.id, activity_log.oid, activity_log.actor, activity_log.action,
+       activity_log.field, activity_log.old_val, activity_log.new_val,
+       activity_log.summary, activity_log.created_at,
+       o.key AS object_key
 FROM activity_log
-WHERE (?1 IS NULL OR oid = ?1)
-ORDER BY created_at DESC, id DESC
+LEFT JOIN objects o ON o.id = activity_log.oid
+WHERE (?1 IS NULL OR activity_log.oid = ?1)
+ORDER BY activity_log.created_at DESC, activity_log.id DESC
 LIMIT ?2
 `
 
@@ -57,15 +61,28 @@ type ListActivityParams struct {
 	Limit int64
 }
 
-func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]ActivityLog, error) {
+type ListActivityRow struct {
+	ID        string
+	Oid       sql.NullString
+	Actor     string
+	Action    string
+	Field     sql.NullString
+	OldVal    sql.NullString
+	NewVal    sql.NullString
+	Summary   sql.NullString
+	CreatedAt string
+	ObjectKey sql.NullString
+}
+
+func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]ListActivityRow, error) {
 	rows, err := q.db.QueryContext(ctx, listActivity, arg.Oid, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ActivityLog{}
+	items := []ListActivityRow{}
 	for rows.Next() {
-		var i ActivityLog
+		var i ListActivityRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Oid,
@@ -76,6 +93,7 @@ func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]A
 			&i.NewVal,
 			&i.Summary,
 			&i.CreatedAt,
+			&i.ObjectKey,
 		); err != nil {
 			return nil, err
 		}

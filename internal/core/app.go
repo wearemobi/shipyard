@@ -205,7 +205,11 @@ func (a *App) insertObject(
 		return nil, fmt.Errorf("validate status %q for %q: %w", draft.Status, draft.Type, err)
 	}
 	if !valid {
-		return nil, fmt.Errorf("insert %q: invalid status %q: %w", draft.Type, draft.Status, ErrInvalidInput)
+		statuses, listErr := tx.ListValidStatuses(ctx, draft.Type)
+		if listErr != nil {
+			return nil, fmt.Errorf("list valid statuses for %q: %w", draft.Type, listErr)
+		}
+		return nil, fmt.Errorf("insert %q: invalid status %q (valid: %s): %w", draft.Type, draft.Status, strings.Join(statuses, ", "), ErrInvalidInput)
 	}
 
 	sequence, err := tx.NextSequence(ctx, draft.Type)

@@ -4,6 +4,12 @@ SELECT EXISTS (
     WHERE type = sqlc.arg('object_type') AND status = sqlc.arg('status')
 ) AS valid;
 
+-- name: ListValidStatuses :many
+SELECT status
+FROM type_statuses
+WHERE type = sqlc.arg('type')
+ORDER BY rowid;
+
 -- name: GetObjectByID :one
 SELECT id, type, key, title, namespace, status, release, author, assignee,
        version, metadata, archived_at, created_at, updated_at

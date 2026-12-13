@@ -402,7 +402,11 @@ func (a *App) UpdateObject(ctx context.Context, input UpdateObjectInput) (*Detai
 				return fmt.Errorf("validate status %q for %q: %w", status, current.Type, err)
 			}
 			if !valid {
-				return fmt.Errorf("update object %q: invalid status %q for %q: %w", key, status, current.Type, ErrInvalidInput)
+				statuses, listErr := tx.ListValidStatuses(ctx, current.Type)
+				if listErr != nil {
+					return fmt.Errorf("list valid statuses for %q: %w", current.Type, listErr)
+				}
+				return fmt.Errorf("update object %q: invalid status %q for %q (valid: %s): %w", key, status, current.Type, strings.Join(statuses, ", "), ErrInvalidInput)
 			}
 			if status != updated.Status {
 				changes = append(changes, fieldChange{Field: "status", Old: optionalOf(updated.Status), New: optionalOf(status)})
