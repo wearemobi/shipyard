@@ -89,6 +89,48 @@ type Task struct {
 	ExternalRef sql.NullString
 }
 
+type Testcase struct {
+	Oid  string
+	Type string
+	Mode string
+}
+
+type Testrun struct {
+	ID          string
+	Key         string
+	Title       string
+	SuiteOid    sql.NullString
+	SprintOid   sql.NullString
+	Release     sql.NullString
+	CommitSha   sql.NullString
+	Status      string
+	Executor    string
+	Verdict     sql.NullString
+	Notes       sql.NullString
+	CreatedAt   string
+	CompletedAt sql.NullString
+}
+
+type TestrunResult struct {
+	ID        string
+	RunID     string
+	CaseOid   string
+	Status    string
+	Notes     sql.NullString
+	CreatedAt string
+}
+
+type Testsuite struct {
+	Oid  string
+	Type string
+}
+
+type TestsuiteCase struct {
+	SuiteOid string
+	CaseOid  string
+	Position int64
+}
+
 type TypeStatus struct {
 	Type   string
 	Status string

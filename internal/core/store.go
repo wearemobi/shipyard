@@ -21,6 +21,16 @@ type Reader interface {
 	SearchObjects(ctx context.Context, query string, filter ListFilter) (Page[Object], error)
 	ListActivity(ctx context.Context, oid *string, limit int) ([]Activity, error)
 	ListActiveBlockers(ctx context.Context, dstOID string) ([]string, error)
+
+	// QA reads.
+	GetTestcaseByKey(ctx context.Context, key string) (*Testcase, error)
+	ListTestcases(ctx context.Context, filter ListFilter) (Page[Testcase], error)
+	GetTestsuiteByKey(ctx context.Context, key string) (*Testsuite, error)
+	ListTestsuites(ctx context.Context, filter ListFilter) (Page[Testsuite], error)
+	ListSuiteCases(ctx context.Context, suiteOID string) ([]Testcase, error)
+	GetTestrunByKey(ctx context.Context, key string) (*Testrun, error)
+	ListTestruns(ctx context.Context, filter TestrunFilter) (Page[Testrun], error)
+	ListTestrunResults(ctx context.Context, runID string) ([]TestrunResult, error)
 }
 
 // ObjectWriter gestiona la tabla base objects y las secuencias de keys.
@@ -77,6 +87,26 @@ type UserWriter interface {
 	EnsureUser(ctx context.Context, handle string, now string) error
 }
 
+// TestcaseWriter persiste atributos tipados de Testcase.
+type TestcaseWriter interface {
+	InsertTestcase(ctx context.Context, t Testcase) error
+	UpdateTestcase(ctx context.Context, t Testcase) error
+}
+
+// TestsuiteWriter persiste Testsuite y la membresía ordenada de sus casos.
+type TestsuiteWriter interface {
+	InsertTestsuite(ctx context.Context, t Testsuite) error
+	AddSuiteCase(ctx context.Context, suiteOID string, caseOID string) error
+	RemoveSuiteCase(ctx context.Context, suiteOID string, caseOID string) error
+}
+
+// TestrunWriter persiste ejecuciones de QA y sus resultados por caso.
+type TestrunWriter interface {
+	InsertTestrun(ctx context.Context, r Testrun) error
+	UpdateTestrun(ctx context.Context, r Testrun) error
+	UpsertTestrunResult(ctx context.Context, r TestrunResult) error
+}
+
 // Writer agrupa los repositorios CRUD mutantes.
 type Writer interface {
 	ObjectWriter
@@ -84,6 +114,9 @@ type Writer interface {
 	IssueWriter
 	TaskWriter
 	SprintWriter
+	TestcaseWriter
+	TestsuiteWriter
+	TestrunWriter
 	ContentWriter
 	LinkWriter
 	ActivityWriter

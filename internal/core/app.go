@@ -360,6 +360,12 @@ func keyPrefix(objectType ObjectType) (string, bool) {
 		return "TASK", true
 	case TypeSprint:
 		return "SPRINT", true
+	case TypeTestcase:
+		return "TESTCASE", true
+	case TypeTestsuite:
+		return "TESTSUITE", true
+	case TypeTestrun:
+		return "TESTRUN", true
 	default:
 		return "", false
 	}
@@ -377,6 +383,12 @@ func defaultStatus(objectType ObjectType) string {
 		return "open"
 	case TypeSprint:
 		return "planned"
+	case TypeTestcase:
+		return "draft"
+	case TypeTestsuite:
+		return "draft"
+	case TypeTestrun:
+		return "running"
 	default:
 		return ""
 	}
@@ -403,6 +415,33 @@ func isValidTaskType(taskType TaskType) bool {
 func isValidContentType(contentType ContentType) bool {
 	switch contentType {
 	case ContentMarkdown, ContentJSON, ContentText:
+		return true
+	default:
+		return false
+	}
+}
+
+func isValidTestcaseMode(mode TestcaseMode) bool {
+	switch mode {
+	case TestcaseAutomated, TestcaseManual:
+		return true
+	default:
+		return false
+	}
+}
+
+func isValidTestrunStatus(status TestrunStatus) bool {
+	switch status {
+	case TestrunRunning, TestrunPassed, TestrunFailed, TestrunAborted:
+		return true
+	default:
+		return false
+	}
+}
+
+func isValidTestResultStatus(status TestResultStatus) bool {
+	switch status {
+	case TestResultPass, TestResultFail, TestResultSkip:
 		return true
 	default:
 		return false
