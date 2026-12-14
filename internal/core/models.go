@@ -10,6 +10,10 @@ const (
 	TypeSprint    ObjectType = "sprint"
 	TypeTestcase  ObjectType = "testcase"
 	TypeTestsuite ObjectType = "testsuite"
+	TypeWiki      ObjectType = "wiki"
+	TypeSkill     ObjectType = "skill"
+	TypeProfile   ObjectType = "profile"
+	TypeMemory    ObjectType = "memory"
 	// TypeTestrun is an execution record, not an Object: it only uses the
 	// sequence table to generate readable TESTRUN-NNN keys.
 	TypeTestrun ObjectType = "testrun"
@@ -125,6 +129,36 @@ type Testcase struct {
 
 type Testsuite struct {
 	Object
+}
+
+type Wiki struct {
+	Object
+	Slug string `json:"slug"`
+}
+
+type Skill struct {
+	Object
+	Slug string `json:"slug"`
+}
+
+type Profile struct {
+	Object
+	Slug string  `json:"slug"`
+	Role *string `json:"role,omitempty"`
+}
+
+// ProfileDetail includes the profile body, links, and the ordered skills that
+// compose the injectable agent/human bundle.
+type ProfileDetail struct {
+	Item    Profile  `json:"item"`
+	Content *Content `json:"content,omitempty"`
+	Links   []Link   `json:"links,omitempty"`
+	Skills  []Skill  `json:"skills"`
+}
+
+type Memory struct {
+	Object
+	Scope string `json:"scope"`
 }
 
 // TestsuiteDetail includes the ordered testcases currently attached to a suite.

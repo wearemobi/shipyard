@@ -39,6 +39,7 @@ func schemaMigrations() []migration {
 	return []migration{
 		{version: 1, file: "migrations/0001_init.sql"},
 		{version: 2, file: "migrations/0002_qa.sql"},
+		{version: 3, file: "migrations/0003_knowledge.sql"},
 	}
 }
 
@@ -699,6 +700,219 @@ func (r *reader) ListTestrunResults(ctx context.Context, runID string) ([]core.T
 	return results, nil
 }
 
+func (r *reader) GetWikiByKeyOrSlug(ctx context.Context, ref string) (*core.Wiki, error) {
+	row, err := r.q.GetWikiByKey(ctx, ref)
+	if err == nil {
+		wiki := core.Wiki{
+			Object: objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+			Slug:   row.Slug,
+		}
+		return &wiki, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("get wiki by key %q: %w", ref, mapError(err))
+	}
+
+	slugRow, err := r.q.GetWikiBySlug(ctx, ref)
+	if err != nil {
+		return nil, fmt.Errorf("get wiki by key or slug %q: %w", ref, mapError(err))
+	}
+	wiki := core.Wiki{
+		Object: objectFromFields(slugRow.ID, slugRow.Type, slugRow.Key, slugRow.Title, slugRow.Namespace, slugRow.Status, slugRow.Release, slugRow.Author, slugRow.Assignee, slugRow.Version, slugRow.Metadata, slugRow.ArchivedAt, slugRow.CreatedAt, slugRow.UpdatedAt),
+		Slug:   slugRow.Slug,
+	}
+	return &wiki, nil
+}
+
+func (r *reader) ListWikis(ctx context.Context, filter core.ListFilter) (core.Page[core.Wiki], error) {
+	filter, err := normalizeFilter(filter)
+	if err != nil {
+		return core.Page[core.Wiki]{}, err
+	}
+
+	rows, err := r.q.ListWikis(ctx, sqlcdb.ListWikisParams{
+		Status:    optionalString(filter.Status),
+		Namespace: optionalString(filter.Namespace),
+		Release:   optionalString(filter.Release),
+		Assignee:  optionalString(filter.Assignee),
+	})
+	if err != nil {
+		return core.Page[core.Wiki]{}, fmt.Errorf("list wikis: %w", mapError(err))
+	}
+
+	wikis := make([]core.Wiki, 0, len(rows))
+	for _, row := range rows {
+		wikis = append(wikis, core.Wiki{
+			Object: objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+			Slug:   row.Slug,
+		})
+	}
+	sortWikis(wikis, filter.SortBy, filter.SortDesc)
+	return paginate(wikis, filter.Limit, filter.Offset), nil
+}
+
+func (r *reader) GetSkillByKeyOrSlug(ctx context.Context, ref string) (*core.Skill, error) {
+	row, err := r.q.GetSkillByKey(ctx, ref)
+	if err == nil {
+		skill := core.Skill{
+			Object: objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+			Slug:   row.Slug,
+		}
+		return &skill, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("get skill by key %q: %w", ref, mapError(err))
+	}
+
+	slugRow, err := r.q.GetSkillBySlug(ctx, ref)
+	if err != nil {
+		return nil, fmt.Errorf("get skill by key or slug %q: %w", ref, mapError(err))
+	}
+	skill := core.Skill{
+		Object: objectFromFields(slugRow.ID, slugRow.Type, slugRow.Key, slugRow.Title, slugRow.Namespace, slugRow.Status, slugRow.Release, slugRow.Author, slugRow.Assignee, slugRow.Version, slugRow.Metadata, slugRow.ArchivedAt, slugRow.CreatedAt, slugRow.UpdatedAt),
+		Slug:   slugRow.Slug,
+	}
+	return &skill, nil
+}
+
+func (r *reader) ListSkills(ctx context.Context, filter core.ListFilter) (core.Page[core.Skill], error) {
+	filter, err := normalizeFilter(filter)
+	if err != nil {
+		return core.Page[core.Skill]{}, err
+	}
+
+	rows, err := r.q.ListSkills(ctx, sqlcdb.ListSkillsParams{
+		Status:    optionalString(filter.Status),
+		Namespace: optionalString(filter.Namespace),
+		Release:   optionalString(filter.Release),
+		Assignee:  optionalString(filter.Assignee),
+	})
+	if err != nil {
+		return core.Page[core.Skill]{}, fmt.Errorf("list skills: %w", mapError(err))
+	}
+
+	skills := make([]core.Skill, 0, len(rows))
+	for _, row := range rows {
+		skills = append(skills, core.Skill{
+			Object: objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+			Slug:   row.Slug,
+		})
+	}
+	sortSkills(skills, filter.SortBy, filter.SortDesc)
+	return paginate(skills, filter.Limit, filter.Offset), nil
+}
+
+func (r *reader) GetProfileByKeyOrSlug(ctx context.Context, ref string) (*core.Profile, error) {
+	row, err := r.q.GetProfileByKey(ctx, ref)
+	if err == nil {
+		profile := core.Profile{
+			Object: objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+			Slug:   row.Slug,
+			Role:   nullStringPointer(row.Role),
+		}
+		return &profile, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("get profile by key %q: %w", ref, mapError(err))
+	}
+
+	slugRow, err := r.q.GetProfileBySlug(ctx, ref)
+	if err != nil {
+		return nil, fmt.Errorf("get profile by key or slug %q: %w", ref, mapError(err))
+	}
+	profile := core.Profile{
+		Object: objectFromFields(slugRow.ID, slugRow.Type, slugRow.Key, slugRow.Title, slugRow.Namespace, slugRow.Status, slugRow.Release, slugRow.Author, slugRow.Assignee, slugRow.Version, slugRow.Metadata, slugRow.ArchivedAt, slugRow.CreatedAt, slugRow.UpdatedAt),
+		Slug:   slugRow.Slug,
+		Role:   nullStringPointer(slugRow.Role),
+	}
+	return &profile, nil
+}
+
+func (r *reader) ListProfiles(ctx context.Context, filter core.ListFilter) (core.Page[core.Profile], error) {
+	filter, err := normalizeFilter(filter)
+	if err != nil {
+		return core.Page[core.Profile]{}, err
+	}
+
+	rows, err := r.q.ListProfiles(ctx, sqlcdb.ListProfilesParams{
+		Status:    optionalString(filter.Status),
+		Namespace: optionalString(filter.Namespace),
+		Release:   optionalString(filter.Release),
+		Assignee:  optionalString(filter.Assignee),
+	})
+	if err != nil {
+		return core.Page[core.Profile]{}, fmt.Errorf("list profiles: %w", mapError(err))
+	}
+
+	profiles := make([]core.Profile, 0, len(rows))
+	for _, row := range rows {
+		profiles = append(profiles, core.Profile{
+			Object: objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+			Slug:   row.Slug,
+			Role:   nullStringPointer(row.Role),
+		})
+	}
+	sortProfiles(profiles, filter.SortBy, filter.SortDesc)
+	return paginate(profiles, filter.Limit, filter.Offset), nil
+}
+
+func (r *reader) ListProfileSkills(ctx context.Context, profileOID string) ([]core.Skill, error) {
+	rows, err := r.q.ListProfileSkills(ctx, profileOID)
+	if err != nil {
+		return nil, fmt.Errorf("list skills for profile %q: %w", profileOID, mapError(err))
+	}
+
+	skills := make([]core.Skill, 0, len(rows))
+	for _, row := range rows {
+		skills = append(skills, core.Skill{
+			Object: objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+			Slug:   row.Slug,
+		})
+	}
+	return skills, nil
+}
+
+func (r *reader) GetMemoryByKey(ctx context.Context, key string) (*core.Memory, error) {
+	row, err := r.q.GetMemoryByKey(ctx, key)
+	if err != nil {
+		return nil, fmt.Errorf("get memory by key %q: %w", key, mapError(err))
+	}
+
+	memory := core.Memory{
+		Object: objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+		Scope:  row.Scope,
+	}
+	return &memory, nil
+}
+
+func (r *reader) ListMemories(ctx context.Context, filter core.ListFilter) (core.Page[core.Memory], error) {
+	filter, err := normalizeFilter(filter)
+	if err != nil {
+		return core.Page[core.Memory]{}, err
+	}
+
+	rows, err := r.q.ListMemories(ctx, sqlcdb.ListMemoriesParams{
+		Status:    optionalString(filter.Status),
+		Namespace: optionalString(filter.Namespace),
+		Release:   optionalString(filter.Release),
+		Assignee:  optionalString(filter.Assignee),
+		Scope:     nil,
+	})
+	if err != nil {
+		return core.Page[core.Memory]{}, fmt.Errorf("list memories: %w", mapError(err))
+	}
+
+	memories := make([]core.Memory, 0, len(rows))
+	for _, row := range rows {
+		memories = append(memories, core.Memory{
+			Object: objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+			Scope:  row.Scope,
+		})
+	}
+	sortMemories(memories, filter.SortBy, filter.SortDesc)
+	return paginate(memories, filter.Limit, filter.Offset), nil
+}
+
 // txStore implementa core.Transaction sobre una conexión ya abierta en BEGIN IMMEDIATE.
 type txStore struct {
 	*reader
@@ -1035,6 +1249,102 @@ func (t *txStore) UpsertTestrunResult(ctx context.Context, result core.TestrunRe
 	return nil
 }
 
+func (t *txStore) InsertWiki(ctx context.Context, wiki core.Wiki) error {
+	if err := t.q.InsertWiki(ctx, sqlcdb.InsertWikiParams{Oid: wiki.ID, Slug: wiki.Slug}); err != nil {
+		return fmt.Errorf("insert wiki %q: %w", wiki.Key, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) InsertSkill(ctx context.Context, skill core.Skill) error {
+	if err := t.q.InsertSkill(ctx, sqlcdb.InsertSkillParams{Oid: skill.ID, Slug: skill.Slug}); err != nil {
+		return fmt.Errorf("insert skill %q: %w", skill.Key, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) InsertProfile(ctx context.Context, profile core.Profile) error {
+	err := t.q.InsertProfile(ctx, sqlcdb.InsertProfileParams{
+		Oid:  profile.ID,
+		Slug: profile.Slug,
+		Role: pointerNullString(profile.Role),
+	})
+	if err != nil {
+		return fmt.Errorf("insert profile %q: %w", profile.Key, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) UpdateProfile(ctx context.Context, profile core.Profile) error {
+	affected, err := t.q.UpdateProfile(ctx, sqlcdb.UpdateProfileParams{
+		Slug: profile.Slug,
+		Role: pointerNullString(profile.Role),
+		Oid:  profile.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("update profile %q: %w", profile.Key, mapError(err))
+	}
+	if affected == 0 {
+		return fmt.Errorf("update profile %q: %w", profile.Key, core.ErrNotFound)
+	}
+	return nil
+}
+
+func (t *txStore) AddProfileSkill(ctx context.Context, profileOID string, skillOID string) error {
+	position, err := t.q.GetNextProfileSkillPosition(ctx, profileOID)
+	if err != nil {
+		return fmt.Errorf("next position for profile %q: %w", profileOID, mapError(err))
+	}
+	err = t.q.AddProfileSkill(ctx, sqlcdb.AddProfileSkillParams{
+		ProfileOid: profileOID,
+		SkillOid:   skillOID,
+		Position:   position,
+	})
+	if err != nil {
+		return fmt.Errorf("add skill %q to profile %q: %w", skillOID, profileOID, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) RemoveProfileSkill(ctx context.Context, profileOID string, skillOID string) error {
+	affected, err := t.q.RemoveProfileSkill(ctx, sqlcdb.RemoveProfileSkillParams{
+		ProfileOid: profileOID,
+		SkillOid:   skillOID,
+	})
+	if err != nil {
+		return fmt.Errorf("remove skill %q from profile %q: %w", skillOID, profileOID, mapError(err))
+	}
+	if affected == 0 {
+		return fmt.Errorf("remove skill %q from profile %q: %w", skillOID, profileOID, core.ErrNotFound)
+	}
+	return nil
+}
+
+func (t *txStore) InsertMemory(ctx context.Context, memory core.Memory) error {
+	err := t.q.InsertMemory(ctx, sqlcdb.InsertMemoryParams{
+		Oid:   memory.ID,
+		Scope: memory.Scope,
+	})
+	if err != nil {
+		return fmt.Errorf("insert memory %q: %w", memory.Key, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) UpdateMemory(ctx context.Context, memory core.Memory) error {
+	affected, err := t.q.UpdateMemory(ctx, sqlcdb.UpdateMemoryParams{
+		Scope: memory.Scope,
+		Oid:   memory.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("update memory %q: %w", memory.Key, mapError(err))
+	}
+	if affected == 0 {
+		return fmt.Errorf("update memory %q: %w", memory.Key, core.ErrNotFound)
+	}
+	return nil
+}
+
 func (t *txStore) InsertContent(ctx context.Context, content core.Content) error {
 	if !isValidContentType(content.ContentType) {
 		return fmt.Errorf("insert content %q: invalid content type %q: %w", content.ID, content.ContentType, core.ErrInvalidInput)
@@ -1311,6 +1621,46 @@ func sortTestcases(testcases []core.Testcase, sortBy string, descending bool) {
 func sortTestsuites(suites []core.Testsuite, sortBy string, descending bool) {
 	sort.SliceStable(suites, func(i, j int) bool {
 		comparison := compareObjects(suites[i].Object, suites[j].Object, sortBy)
+		if descending {
+			return comparison > 0
+		}
+		return comparison < 0
+	})
+}
+
+func sortWikis(wikis []core.Wiki, sortBy string, descending bool) {
+	sort.SliceStable(wikis, func(i, j int) bool {
+		comparison := compareObjects(wikis[i].Object, wikis[j].Object, sortBy)
+		if descending {
+			return comparison > 0
+		}
+		return comparison < 0
+	})
+}
+
+func sortSkills(skills []core.Skill, sortBy string, descending bool) {
+	sort.SliceStable(skills, func(i, j int) bool {
+		comparison := compareObjects(skills[i].Object, skills[j].Object, sortBy)
+		if descending {
+			return comparison > 0
+		}
+		return comparison < 0
+	})
+}
+
+func sortProfiles(profiles []core.Profile, sortBy string, descending bool) {
+	sort.SliceStable(profiles, func(i, j int) bool {
+		comparison := compareObjects(profiles[i].Object, profiles[j].Object, sortBy)
+		if descending {
+			return comparison > 0
+		}
+		return comparison < 0
+	})
+}
+
+func sortMemories(memories []core.Memory, sortBy string, descending bool) {
+	sort.SliceStable(memories, func(i, j int) bool {
+		comparison := compareObjects(memories[i].Object, memories[j].Object, sortBy)
 		if descending {
 			return comparison > 0
 		}

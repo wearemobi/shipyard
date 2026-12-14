@@ -929,8 +929,9 @@ func applyTypedChanges(
 		sprint.Object = *updated
 		result.sprint = sprint
 
-	case TypeSpec:
-		// Los Specs solo tienen atributos base y cuerpos versionados en contents.
+	case TypeSpec, TypeWiki, TypeSkill, TypeProfile, TypeMemory:
+		// These types only expose base attributes and versioned contents through
+		// UpdateObject; type-specific fields are managed by their dedicated flows.
 
 	default:
 		return nil, fmt.Errorf("unsupported object type %q: %w", current.Type, ErrInvalidInput)
