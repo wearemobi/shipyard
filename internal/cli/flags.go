@@ -112,3 +112,13 @@ func optionalFlag(value string) *string {
 	}
 	return &trimmed
 }
+
+// firstNonEmpty returns the first value with content after trimming.
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
