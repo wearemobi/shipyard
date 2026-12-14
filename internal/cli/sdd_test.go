@@ -336,3 +336,44 @@ func TestCLIIssueAndSpecShowExpand(t *testing.T) {
 		}
 	}
 }
+
+func TestCLISpecAssignee(t *testing.T) {
+	initWorkspace(t)
+
+	code, stdout, stderr := runCLI(t, "spec", "create", "--title", "Owned spec", "--assignee", "robin", "--json")
+	spec := requireSuccess[core.Detail[core.Object]](t, code, stdout, stderr)
+	if spec.Item.Key != "SPEC-001" {
+		t.Fatalf("expected SPEC-001, got %q", spec.Item.Key)
+	}
+	if spec.Item.Assignee == nil || *spec.Item.Assignee != "robin" {
+		t.Fatalf("expected assignee robin on create, got %+v", spec.Item.Assignee)
+	}
+
+	code, stdout, stderr = runCLI(t, "spec", "update", "SPEC-001", "--assignee", "alice", "--json")
+	updated := requireSuccess[core.Detail[core.Object]](t, code, stdout, stderr)
+	if updated.Item.Assignee == nil || *updated.Item.Assignee != "alice" {
+		t.Fatalf("expected assignee alice on update, got %+v", updated.Item.Assignee)
+	}
+
+	code, stdout, stderr = runCLI(t, "spec", "show", "SPEC-001", "--json")
+	shown := requireSuccess[core.Detail[core.Object]](t, code, stdout, stderr)
+	if shown.Item.Assignee == nil || *shown.Item.Assignee != "alice" {
+		t.Fatalf("expected assignee alice on show, got %+v", shown.Item.Assignee)
+	}
+
+	code, stdout, stderr = runCLI(t, "spec", "list")
+	if code != 0 {
+		t.Fatalf("spec list failed: exit %d stderr=%s", code, stderr)
+	}
+	if !strings.Contains(stdout, "ASSIGNEE") || !strings.Contains(stdout, "alice") {
+		t.Fatalf("expected spec list to show assignee, got %q", stdout)
+	}
+
+	code, stdout, stderr = runCLI(t, "board")
+	if code != 0 {
+		t.Fatalf("board failed: exit %d stderr=%s", code, stderr)
+	}
+	if !strings.Contains(stdout, "SPEC-001") || !strings.Contains(stdout, "alice") {
+		t.Fatalf("expected board to show spec assignee, got %q", stdout)
+	}
+}
