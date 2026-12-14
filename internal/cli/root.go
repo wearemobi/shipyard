@@ -125,6 +125,7 @@ func newRootCmd(rt *runtime) *cobra.Command {
 		newSearchCmd(rt),
 		newLogCmd(rt),
 		newBackupCmd(rt),
+		newReportCmd(rt),
 	)
 	return root
 }
