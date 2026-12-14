@@ -6,7 +6,9 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -30,7 +32,8 @@ var _ core.Store = (*Store)(nil)
 
 // Store implementa core.Store sobre SQLite con WAL y escrituras serializadas.
 type Store struct {
-	db *sql.DB
+	db   *sql.DB
+	path string
 	*reader
 }
 
@@ -74,6 +77,7 @@ func Open(ctx context.Context, dbPath string) (*Store, error) {
 
 	return &Store{
 		db:     db,
+		path:   absolutePath,
 		reader: &reader{q: sqlcdb.New(db)},
 	}, nil
 }
@@ -158,6 +162,43 @@ func (s *Store) Write(ctx context.Context, fn func(tx core.Transaction) error) (
 func (s *Store) Close() error {
 	if err := s.db.Close(); err != nil {
 		return fmt.Errorf("close sqlite store: %w", err)
+	}
+	return nil
+}
+
+// Backup writes a consistent hot copy of the database to destPath using
+// VACUUM INTO. Readers and writers stay available during the copy, and the
+// destination is never overwritten silently.
+func (s *Store) Backup(ctx context.Context, destPath string) error {
+	if strings.TrimSpace(destPath) == "" {
+		return fmt.Errorf("backup sqlite database: empty destination path: %w", core.ErrInvalidInput)
+	}
+
+	absoluteDest, err := filepath.Abs(destPath)
+	if err != nil {
+		return fmt.Errorf("resolve backup destination %q: %w", destPath, err)
+	}
+	if filepath.Clean(absoluteDest) == filepath.Clean(s.path) {
+		return fmt.Errorf("backup sqlite database to %q: destination is the active database: %w", absoluteDest, core.ErrInvalidInput)
+	}
+
+	info, statErr := os.Stat(absoluteDest)
+	switch {
+	case statErr == nil:
+		if info.IsDir() {
+			return fmt.Errorf("backup sqlite database to %q: destination is a directory: %w", absoluteDest, core.ErrInvalidInput)
+		}
+		return fmt.Errorf("backup sqlite database to %q: destination already exists: %w", absoluteDest, core.ErrConflict)
+	case !errors.Is(statErr, fs.ErrNotExist):
+		return fmt.Errorf("inspect backup destination %q: %w", absoluteDest, statErr)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(absoluteDest), 0o755); err != nil {
+		return fmt.Errorf("create backup directory %q: %w", filepath.Dir(absoluteDest), err)
+	}
+
+	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", absoluteDest); err != nil {
+		return fmt.Errorf("backup sqlite database to %q: %w", absoluteDest, mapError(err))
 	}
 	return nil
 }
@@ -831,7 +872,6 @@ func objectFromFields(
 		UpdatedAt:  updatedAt,
 	}
 }
-
 
 func pointerNullString(value *string) sql.NullString {
 	if value == nil {

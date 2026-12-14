@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -15,7 +16,13 @@ const testTimestamp = "2026-01-02T03:04:05Z"
 func openTestStore(t *testing.T) *Store {
 	t.Helper()
 
-	store, err := Open(t.Context(), filepath.Join(t.TempDir(), "shipyard.db"))
+	return openTestStoreAt(t, filepath.Join(t.TempDir(), "shipyard.db"))
+}
+
+func openTestStoreAt(t *testing.T, dbPath string) *Store {
+	t.Helper()
+
+	store, err := Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("Open() error = %v", err)
 	}
@@ -715,5 +722,122 @@ func TestListValidStatuses(t *testing.T) {
 	wantIssue := []string{"triage", "open", "in_progress", "done", "canceled"}
 	if strings.Join(issueStatuses, ",") != strings.Join(wantIssue, ",") {
 		t.Fatalf("issue statuses = %v, want %v", issueStatuses, wantIssue)
+	}
+}
+
+func TestBackupCreatesConsistentCopy(t *testing.T) {
+	t.Parallel()
+
+	store := openTestStoreAt(t, filepath.Join(t.TempDir(), "shipyard.db"))
+	seedUser(t, store, "alice")
+	insertObject(t, store, testObject("obj-backup", "TASK-001", core.TypeTask, "Back me up", "alice", "open", testTimestamp))
+
+	dest := filepath.Join(t.TempDir(), "nested", "backups", "copy.db")
+	if err := store.Backup(t.Context(), dest); err != nil {
+		t.Fatalf("Backup() error = %v", err)
+	}
+
+	info, err := os.Stat(dest)
+	if err != nil {
+		t.Fatalf("Stat(%q) error = %v", dest, err)
+	}
+	if info.Size() == 0 {
+		t.Fatalf("backup size = 0, want a non-empty SQLite file")
+	}
+
+	copyStore, err := Open(t.Context(), dest)
+	if err != nil {
+		t.Fatalf("Open(backup) error = %v", err)
+	}
+	t.Cleanup(func() {
+		if err := copyStore.Close(); err != nil {
+			t.Errorf("Close(backup) error = %v", err)
+		}
+	})
+
+	var integrity string
+	if err := copyStore.db.QueryRowContext(t.Context(), "PRAGMA integrity_check").Scan(&integrity); err != nil {
+		t.Fatalf("PRAGMA integrity_check error = %v", err)
+	}
+	if integrity != "ok" {
+		t.Fatalf("integrity_check = %q, want ok", integrity)
+	}
+
+	object, err := copyStore.GetObjectByKey(t.Context(), "TASK-001")
+	if err != nil {
+		t.Fatalf("GetObjectByKey(backup) error = %v", err)
+	}
+	if object.Title != "Back me up" {
+		t.Errorf("backup title = %q, want %q", object.Title, "Back me up")
+	}
+
+	// The source keeps accepting writes after a hot backup.
+	insertObject(t, store, testObject("obj-after", "TASK-002", core.TypeTask, "After backup", "alice", "open", testTimestamp))
+
+	// The copy stays frozen at backup time.
+	if _, err := copyStore.GetObjectByKey(t.Context(), "TASK-002"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("GetObjectByKey(TASK-002) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestBackupRejectsInvalidDestinations(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "shipyard.db")
+	store := openTestStoreAt(t, dbPath)
+	seedUser(t, store, "alice")
+
+	t.Run("empty path", func(t *testing.T) {
+		err := store.Backup(t.Context(), "   ")
+		if !errors.Is(err, core.ErrInvalidInput) {
+			t.Fatalf("Backup(empty) error = %v, want ErrInvalidInput", err)
+		}
+	})
+
+	t.Run("active database", func(t *testing.T) {
+		err := store.Backup(t.Context(), dbPath)
+		if !errors.Is(err, core.ErrInvalidInput) {
+			t.Fatalf("Backup(active db) error = %v, want ErrInvalidInput", err)
+		}
+	})
+
+	t.Run("existing file", func(t *testing.T) {
+		existing := filepath.Join(t.TempDir(), "existing.db")
+		if err := os.WriteFile(existing, []byte("keep me"), 0o644); err != nil {
+			t.Fatalf("WriteFile(%q) error = %v", existing, err)
+		}
+
+		err := store.Backup(t.Context(), existing)
+		if !errors.Is(err, core.ErrConflict) {
+			t.Fatalf("Backup(existing) error = %v, want ErrConflict", err)
+		}
+
+		content, readErr := os.ReadFile(existing)
+		if readErr != nil {
+			t.Fatalf("ReadFile(%q) error = %v", existing, readErr)
+		}
+		if string(content) != "keep me" {
+			t.Fatalf("existing file content = %q, want it untouched", content)
+		}
+	})
+
+	t.Run("directory", func(t *testing.T) {
+		err := store.Backup(t.Context(), t.TempDir())
+		if !errors.Is(err, core.ErrInvalidInput) {
+			t.Fatalf("Backup(directory) error = %v, want ErrInvalidInput", err)
+		}
+	})
+}
+
+func TestBackupRejectsRelativePathToActiveDatabase(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	store := openTestStoreAt(t, filepath.Join(dir, "shipyard.db"))
+
+	err := store.Backup(t.Context(), "./shipyard.db")
+	if !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("Backup(./shipyard.db) error = %v, want ErrInvalidInput", err)
 	}
 }
