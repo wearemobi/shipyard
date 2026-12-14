@@ -92,3 +92,56 @@ func TestInitWorkspaceRejectsEmptyDirectory(t *testing.T) {
 		t.Errorf("DiscoverWorkspace(empty) error = %v, want ErrInvalidInput", err)
 	}
 }
+
+func TestDiscoverWorkspaceSYDirOverride(t *testing.T) {
+	root := t.TempDir()
+	if _, err := core.InitWorkspace(root, "alice"); err != nil {
+		t.Fatalf("InitWorkspace() error = %v", err)
+	}
+
+	outside := t.TempDir()
+
+	t.Run("valid SY_DIR discovers workspace from unrelated directory", func(t *testing.T) {
+		t.Setenv("SY_DIR", root)
+
+		discovered, err := core.DiscoverWorkspace(outside)
+		if err != nil {
+			t.Fatalf("DiscoverWorkspace() error = %v", err)
+		}
+		if discovered.RootDir != root {
+			t.Errorf("RootDir = %q, want %q", discovered.RootDir, root)
+		}
+		if discovered.User != "alice" {
+			t.Errorf("User = %q, want %q", discovered.User, "alice")
+		}
+		if discovered.DBPath != filepath.Join(root, ".shipyard", "shipyard.db") {
+			t.Errorf("DBPath = %q, want %q", discovered.DBPath, filepath.Join(root, ".shipyard", "shipyard.db"))
+		}
+	})
+
+	t.Run("invalid SY_DIR returns ErrNoWorkspace without fallback", func(t *testing.T) {
+		t.Setenv("SY_DIR", outside)
+
+		_, err := core.DiscoverWorkspace(root)
+		if !errors.Is(err, core.ErrNoWorkspace) {
+			t.Errorf("DiscoverWorkspace() error = %v, want ErrNoWorkspace", err)
+		}
+	})
+
+	t.Run("empty SY_DIR falls back to directory walk", func(t *testing.T) {
+		t.Setenv("SY_DIR", "   ")
+
+		nested := filepath.Join(root, "nested")
+		if err := os.MkdirAll(nested, 0o755); err != nil {
+			t.Fatalf("MkdirAll() error = %v", err)
+		}
+
+		discovered, err := core.DiscoverWorkspace(nested)
+		if err != nil {
+			t.Fatalf("DiscoverWorkspace() error = %v", err)
+		}
+		if discovered.RootDir != root {
+			t.Errorf("RootDir = %q, want %q", discovered.RootDir, root)
+		}
+	})
+}

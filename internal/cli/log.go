@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"io"
 
 	"github.com/spf13/cobra"
@@ -10,12 +11,25 @@ import (
 
 func newLogCmd(rt *runtime) *cobra.Command {
 	var last int
+	var limit int
 
 	cmd := &cobra.Command{
 		Use:   "log [key]",
 		Short: "Show the activity timeline",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("limit") && cmd.Flags().Changed("last") && limit != last {
+				return fmt.Errorf("log: --limit and --last must match when both are set: %w", core.ErrInvalidInput)
+			}
+
+			effectiveLast := last
+			if cmd.Flags().Changed("limit") {
+				effectiveLast = limit
+			}
+			if effectiveLast < 0 {
+				return fmt.Errorf("log: --limit must be >= 0: %w", core.ErrInvalidInput)
+			}
+
 			app, err := rt.application()
 			if err != nil {
 				return err
@@ -26,7 +40,7 @@ func newLogCmd(rt *runtime) *cobra.Command {
 				key = &args[0]
 			}
 
-			activities, err := app.Log(cmd.Context(), key, last)
+			activities, err := app.Log(cmd.Context(), key, effectiveLast)
 			if err != nil {
 				return err
 			}
@@ -42,6 +56,7 @@ func newLogCmd(rt *runtime) *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&last, "last", 0, "maximum number of events")
+	cmd.Flags().IntVar(&limit, "limit", 0, "maximum number of events")
 	return cmd
 }
 
