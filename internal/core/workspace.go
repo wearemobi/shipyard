@@ -71,10 +71,17 @@ func InitWorkspace(dir string, user string) (*Workspace, error) {
 	}, nil
 }
 
-// DiscoverWorkspace sube por el árbol de directorios hasta encontrar .shipyard/.
+// DiscoverWorkspace resolves the workspace root. If SY_DIR is set (non-empty
+// after trimming), it resolves <SY_DIR>/.shipyard/ and returns ErrNoWorkspace
+// when that workspace does not exist. Otherwise it walks up parent directories
+// from startDir until it finds .shipyard/.
 func DiscoverWorkspace(startDir string) (*Workspace, error) {
 	if strings.TrimSpace(startDir) == "" {
 		return nil, fmt.Errorf("discover workspace: empty start directory: %w", ErrInvalidInput)
+	}
+
+	if syDir := strings.TrimSpace(os.Getenv("SY_DIR")); syDir != "" {
+		return discoverWorkspaceFromDir(syDir)
 	}
 
 	dir, err := filepath.Abs(startDir)
@@ -86,23 +93,7 @@ func DiscoverWorkspace(startDir string) (*Workspace, error) {
 		stateDir := filepath.Join(dir, workspaceDirName)
 		info, statErr := os.Stat(stateDir)
 		if statErr == nil && info.IsDir() {
-			ws := &Workspace{
-				RootDir:    dir,
-				DBPath:     filepath.Join(stateDir, databaseFileName),
-				ConfigPath: filepath.Join(stateDir, configFileName),
-			}
-			configBody, readErr := os.ReadFile(ws.ConfigPath)
-			if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
-				return nil, fmt.Errorf("read workspace config %q: %w", ws.ConfigPath, readErr)
-			}
-			if readErr == nil {
-				var cfg workspaceConfig
-				if err := yaml.Unmarshal(configBody, &cfg); err != nil {
-					return nil, fmt.Errorf("decode workspace config %q: %w", ws.ConfigPath, err)
-				}
-				ws.User = cfg.User
-			}
-			return ws, nil
+			return loadWorkspace(dir, stateDir)
 		}
 		if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
 			return nil, fmt.Errorf("inspect workspace directory %q: %w", stateDir, statErr)
@@ -114,6 +105,47 @@ func DiscoverWorkspace(startDir string) (*Workspace, error) {
 		}
 		dir = parent
 	}
+}
+
+func discoverWorkspaceFromDir(dir string) (*Workspace, error) {
+	rootDir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve workspace directory %q: %w", dir, err)
+	}
+
+	stateDir := filepath.Join(rootDir, workspaceDirName)
+	info, statErr := os.Stat(stateDir)
+	if statErr != nil {
+		if errors.Is(statErr, fs.ErrNotExist) {
+			return nil, fmt.Errorf("discover workspace from SY_DIR %q: %w", dir, ErrNoWorkspace)
+		}
+		return nil, fmt.Errorf("inspect workspace directory %q: %w", stateDir, statErr)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("discover workspace from SY_DIR %q: %w", dir, ErrNoWorkspace)
+	}
+
+	return loadWorkspace(rootDir, stateDir)
+}
+
+func loadWorkspace(rootDir, stateDir string) (*Workspace, error) {
+	ws := &Workspace{
+		RootDir:    rootDir,
+		DBPath:     filepath.Join(stateDir, databaseFileName),
+		ConfigPath: filepath.Join(stateDir, configFileName),
+	}
+	configBody, readErr := os.ReadFile(ws.ConfigPath)
+	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
+		return nil, fmt.Errorf("read workspace config %q: %w", ws.ConfigPath, readErr)
+	}
+	if readErr == nil {
+		var cfg workspaceConfig
+		if err := yaml.Unmarshal(configBody, &cfg); err != nil {
+			return nil, fmt.Errorf("decode workspace config %q: %w", ws.ConfigPath, err)
+		}
+		ws.User = cfg.User
+	}
+	return ws, nil
 }
 
 // ResolveUser aplica la precedencia --user > SY_USER > config.yaml.

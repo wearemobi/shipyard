@@ -298,3 +298,41 @@ func runQuickLook(t *testing.T, jsonMode bool) {
 		}
 	}
 }
+
+func TestCLILogLimitFlag(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	if code, _, stderr := runCLI(t, "init", "--user", "alice"); code != 0 {
+		t.Fatalf("init workspace: exit %d (stderr: %s)", code, stderr)
+	}
+	if code, _, stderr := runCLI(t, "project", "create", "shipyard", "--name", "ShipYard"); code != 0 {
+		t.Fatalf("create project: exit %d (stderr: %s)", code, stderr)
+	}
+	if code, _, stderr := runCLI(t, "issue", "create", "--project", "shipyard", "--type", "feature", "--title", "Add contact form"); code != 0 {
+		t.Fatalf("create issue: exit %d (stderr: %s)", code, stderr)
+	}
+
+	code, stdout, stderr := runCLI(t, "log", "--limit", "1", "--json")
+	activity := requireSuccess[[]core.Activity](t, code, stdout, stderr)
+	if len(activity) != 1 {
+		t.Fatalf("expected 1 log entry with --limit 1, got %d: %+v", len(activity), activity)
+	}
+
+	code, stdout, _ = runCLI(t, "log", "--limit", "1", "--last", "2", "--json")
+	if code != 2 {
+		t.Fatalf("expected exit code 2 for conflicting --limit/--last, got %d (stdout: %s)", code, stdout)
+	}
+	conflict := decodeResponse[struct{}](t, stdout)
+	if conflict.OK || conflict.Error == nil || conflict.Error.Code != "INVALID_INPUT" {
+		t.Fatalf("expected INVALID_INPUT conflict response, got %s", stdout)
+	}
+
+	code, stdout, _ = runCLI(t, "log", "--limit=-1", "--json")
+	if code != 2 {
+		t.Fatalf("expected exit code 2 for negative --limit, got %d (stdout: %s)", code, stdout)
+	}
+	negative := decodeResponse[struct{}](t, stdout)
+	if negative.OK || negative.Error == nil || negative.Error.Code != "INVALID_INPUT" {
+		t.Fatalf("expected INVALID_INPUT negative limit response, got %s", stdout)
+	}
+}
