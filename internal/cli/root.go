@@ -16,14 +16,25 @@ import (
 // runtime carries the per-invocation state shared by the command tree.
 // It is never global: Execute creates one instance per call.
 type runtime struct {
-	jsonMode bool
-	user     string
-	app      *core.App
-	store    core.Store
+	jsonMode  bool
+	user      string
+	remote    string
+	app       *core.App
+	store     core.Store
+	args      []string
+	stdin     io.Reader
+	ssh       sshRunner
+	sshBinary string
 }
 
 // Execute es el único punto de entrada llamado por cmd/sy/main.go y por cli_test.go.
 func Execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	return executeWithSSH(ctx, args, stdin, stdout, stderr, systemSSHRunner)
+}
+
+// executeWithSSH runs the command tree with an injected ssh runner so remote
+// mode is testable without a network or a real ssh binary.
+func executeWithSSH(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, ssh sshRunner) int {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -36,8 +47,16 @@ func Execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	if stderr == nil {
 		stderr = io.Discard
 	}
+	if ssh == nil {
+		ssh = systemSSHRunner
+	}
 
-	rt := &runtime{}
+	rt := &runtime{
+		args:      args,
+		stdin:     stdin,
+		ssh:       ssh,
+		sshBinary: systemSSHBinary,
+	}
 	root := newRootCmd(rt)
 	if args == nil {
 		args = []string{}
@@ -60,6 +79,12 @@ func Execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	}
 
 	if runErr != nil {
+		// A remote dispatch already rendered its own output: only the exit
+		// status travels back to the caller.
+		var remoteExit *remoteExitError
+		if errors.As(runErr, &remoteExit) {
+			return remoteExit.code
+		}
 		printFailure(root, rt.jsonMode, runErr)
 		return ExitCode(runErr)
 	}
@@ -73,9 +98,9 @@ func newRootCmd(rt *runtime) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
-			// `sy init` creates the workspace and `sy help` must work anywhere.
-			switch cmd.Name() {
-			case "init", "help":
+			// `sy init` creates the workspace and `sy help`/`sy completion` must
+			// work anywhere, even without a local or remote workspace.
+			if localCommand(cmd) {
 				return nil
 			}
 			return prepare(cmd, rt)
@@ -84,6 +109,7 @@ func newRootCmd(rt *runtime) *cobra.Command {
 
 	root.PersistentFlags().BoolVar(&rt.jsonMode, "json", false, "emit Response[T] JSON envelopes on stdout")
 	root.PersistentFlags().StringVar(&rt.user, "user", "", "acting user (--user > SY_USER > config.yaml)")
+	root.PersistentFlags().StringVar(&rt.remote, "remote", "", "run the command on a remote workspace over ssh:// (--remote > SY_REMOTE > config.yaml)")
 
 	root.AddCommand(
 		newInitCmd(rt),
@@ -103,13 +129,26 @@ func newRootCmd(rt *runtime) *cobra.Command {
 	return root
 }
 
-// prepare discovers the workspace, opens the store and builds the core app.
+// prepare resolves the remote target and either dispatches over ssh:// or
+// opens the local workspace database and builds the core app.
 func prepare(cmd *cobra.Command, rt *runtime) error {
-	ws, err := core.DiscoverWorkspace(".")
-	if err != nil {
-		return fmt.Errorf("load workspace: %w", err)
+	ws, wsErr := core.DiscoverWorkspace(".")
+	if wsErr != nil {
+		ws = nil
 	}
 
+	if reference := core.ResolveRemote(rt.remote, ws); reference != "" {
+		return rt.runRemote(cmd, ws, reference)
+	}
+	if wsErr != nil {
+		return fmt.Errorf("load workspace: %w", wsErr)
+	}
+
+	return rt.openWorkspace(cmd, ws)
+}
+
+// openWorkspace opens the local store and builds the core app.
+func (rt *runtime) openWorkspace(cmd *cobra.Command, ws *core.Workspace) error {
 	store, err := sqlite.Open(cmd.Context(), ws.DBPath)
 	if err != nil {
 		return fmt.Errorf("open workspace database: %w", err)

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/wearemobi/shipyard/internal/core"
@@ -144,4 +145,203 @@ func TestDiscoverWorkspaceSYDirOverride(t *testing.T) {
 			t.Errorf("RootDir = %q, want %q", discovered.RootDir, root)
 		}
 	})
+}
+
+func TestParseRemoteTarget(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		raw  string
+		want core.RemoteTarget
+	}{
+		{
+			name: "user and port",
+			raw:  "ssh://carlos@mac-mini:2222/Users/carlos/shipyard",
+			want: core.RemoteTarget{User: "carlos", Host: "mac-mini", Port: "2222", Path: "/Users/carlos/shipyard"},
+		},
+		{
+			name: "host and path",
+			raw:  "ssh://mac-mini/srv/shipyard",
+			want: core.RemoteTarget{Host: "mac-mini", Path: "/srv/shipyard"},
+		},
+		{
+			name: "port only",
+			raw:  "ssh://mac-mini:2200/srv/shipyard",
+			want: core.RemoteTarget{Host: "mac-mini", Port: "2200", Path: "/srv/shipyard"},
+		},
+		{
+			name: "user only",
+			raw:  "ssh://carlos@mac-mini/srv/shipyard",
+			want: core.RemoteTarget{User: "carlos", Host: "mac-mini", Path: "/srv/shipyard"},
+		},
+		{
+			name: "percent-encoded path",
+			raw:  "ssh://mac-mini/srv/my%20workspace",
+			want: core.RemoteTarget{Host: "mac-mini", Path: "/srv/my workspace"},
+		},
+		{
+			name: "root path",
+			raw:  "ssh://mac-mini/",
+			want: core.RemoteTarget{Host: "mac-mini", Path: "/"},
+		},
+	}
+
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := core.ParseRemoteTarget(testCase.raw)
+			if err != nil {
+				t.Fatalf("ParseRemoteTarget(%q) error = %v", testCase.raw, err)
+			}
+			if got != testCase.want {
+				t.Errorf("ParseRemoteTarget(%q) = %+v, want %+v", testCase.raw, got, testCase.want)
+			}
+		})
+	}
+}
+
+func TestParseRemoteTargetRejectsUnsafeInput(t *testing.T) {
+	t.Parallel()
+
+	tests := []string{
+		"",
+		"   ",
+		"http://mac-mini/srv/shipyard",
+		"https://mac-mini/srv/shipyard",
+		"/srv/shipyard",
+		"ssh://",
+		"ssh:///srv/shipyard",
+		"ssh://mac-mini",
+		"ssh://-oProxyCommand=id/srv/shipyard",
+		"ssh://-mac-mini/srv/shipyard",
+		"ssh://carlos@-mac-mini/srv/shipyard",
+		"ssh://mac-mini/-srv/shipyard",
+		"ssh://mac-mini:0/srv/shipyard",
+		"ssh://mac-mini:70000/srv/shipyard",
+		"ssh://mac-mini:22x/srv/shipyard",
+		"ssh://mac-mini/srv/ship\nyard",
+		"ssh://mac-mini/srv/ship\ryard",
+		"ssh://mac-mini/srv/ship\x00yard",
+		"ssh://carlos:secret@mac-mini/srv/shipyard",
+		"ssh://mac-mini/srv/shipyard?branch=main",
+		"ssh://mac-mini/srv/shipyard#release",
+	}
+
+	for _, raw := range tests {
+		t.Run(raw, func(t *testing.T) {
+			t.Parallel()
+
+			if _, err := core.ParseRemoteTarget(raw); !errors.Is(err, core.ErrInvalidInput) {
+				t.Errorf("ParseRemoteTarget(%q) error = %v, want ErrInvalidInput", raw, err)
+			}
+		})
+	}
+}
+
+func TestRemoteTargetString(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		target core.RemoteTarget
+		want   string
+	}{
+		{
+			target: core.RemoteTarget{User: "carlos", Host: "mac-mini", Port: "2222", Path: "/Users/carlos/shipyard"},
+			want:   "ssh://carlos@mac-mini:2222/Users/carlos/shipyard",
+		},
+		{
+			target: core.RemoteTarget{Host: "mac-mini", Path: "/srv/shipyard"},
+			want:   "ssh://mac-mini/srv/shipyard",
+		},
+		{
+			target: core.RemoteTarget{User: "carlos", Host: "mac-mini", Path: "/srv/my workspace"},
+			want:   "ssh://carlos@mac-mini/srv/my%20workspace",
+		},
+	}
+
+	for _, testCase := range tests {
+		if got := testCase.target.String(); got != testCase.want {
+			t.Errorf("RemoteTarget.String() = %q, want %q", got, testCase.want)
+		}
+	}
+}
+
+func TestInitRemoteWorkspaceWritesConfigOnly(t *testing.T) {
+	root := t.TempDir()
+
+	workspace, err := core.InitRemoteWorkspace(root, "alice", "ssh://carlos@mac-mini:2222/Users/carlos/shipyard")
+	if err != nil {
+		t.Fatalf("InitRemoteWorkspace() error = %v", err)
+	}
+	want := "ssh://carlos@mac-mini:2222/Users/carlos/shipyard"
+	if workspace.Remote != want {
+		t.Errorf("Remote = %q, want %q", workspace.Remote, want)
+	}
+	if workspace.User != "alice" {
+		t.Errorf("User = %q, want %q", workspace.User, "alice")
+	}
+	if workspace.DBPath != "" {
+		t.Errorf("DBPath = %q, want empty for a client workspace", workspace.DBPath)
+	}
+	if workspace.ConfigPath != filepath.Join(root, ".shipyard", "config.yaml") {
+		t.Errorf("ConfigPath = %q, want %q", workspace.ConfigPath, filepath.Join(root, ".shipyard", "config.yaml"))
+	}
+
+	configBody, err := os.ReadFile(workspace.ConfigPath)
+	if err != nil {
+		t.Fatalf("read config: %v", err)
+	}
+	for _, wantLine := range []string{"user: alice", "remote: " + want} {
+		if !strings.Contains(string(configBody), wantLine) {
+			t.Errorf("config is missing %q:\n%s", wantLine, configBody)
+		}
+	}
+
+	if _, err := os.Stat(filepath.Join(root, ".shipyard", "shipyard.db")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Stat(shipyard.db) error = %v, want os.ErrNotExist", err)
+	}
+
+	discovered, err := core.DiscoverWorkspace(root)
+	if err != nil {
+		t.Fatalf("DiscoverWorkspace() error = %v", err)
+	}
+	if discovered.User != "alice" {
+		t.Errorf("discovered User = %q, want %q", discovered.User, "alice")
+	}
+	if discovered.Remote != want {
+		t.Errorf("discovered Remote = %q, want %q", discovered.Remote, want)
+	}
+
+	other := t.TempDir()
+	if _, err := core.InitRemoteWorkspace(other, "alice", "https://example.com/ws"); !errors.Is(err, core.ErrInvalidInput) {
+		t.Errorf("InitRemoteWorkspace(invalid target) error = %v, want ErrInvalidInput", err)
+	}
+	if _, err := os.Stat(filepath.Join(other, ".shipyard")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Stat(.shipyard) error = %v, want os.ErrNotExist after an invalid target", err)
+	}
+}
+
+func TestResolveRemotePrecedence(t *testing.T) {
+	ws := &core.Workspace{Remote: "ssh://config-host/config/path"}
+
+	t.Setenv("SY_REMOTE", "ssh://env-host/env/path")
+	if got := core.ResolveRemote("ssh://flag-host/flag/path", ws); got != "ssh://flag-host/flag/path" {
+		t.Errorf("ResolveRemote(flag) = %q, want the flag value", got)
+	}
+	if got := core.ResolveRemote("", ws); got != "ssh://env-host/env/path" {
+		t.Errorf("ResolveRemote(env) = %q, want the env value", got)
+	}
+	if got := core.ResolveRemote("   ", ws); got != "ssh://env-host/env/path" {
+		t.Errorf("ResolveRemote(blank flag) = %q, want the env value", got)
+	}
+
+	t.Setenv("SY_REMOTE", "")
+	if got := core.ResolveRemote("", ws); got != "ssh://config-host/config/path" {
+		t.Errorf("ResolveRemote(config) = %q, want the config value", got)
+	}
+	if got := core.ResolveRemote("", nil); got != "" {
+		t.Errorf("ResolveRemote(nil workspace) = %q, want empty", got)
+	}
 }

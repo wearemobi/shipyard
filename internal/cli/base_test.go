@@ -20,6 +20,16 @@ func runCLI(t *testing.T, args ...string) (int, string, string) {
 	return code, stdout.String(), stderr.String()
 }
 
+// runCLIWithSSH executes the CLI with an injected ssh runner and stdin so
+// remote mode can be exercised without a network.
+func runCLIWithSSH(t *testing.T, ssh sshRunner, stdin string, args ...string) (int, string, string) {
+	t.Helper()
+
+	var stdout, stderr bytes.Buffer
+	code := executeWithSSH(context.Background(), args, strings.NewReader(stdin), &stdout, &stderr, ssh)
+	return code, stdout.String(), stderr.String()
+}
+
 func decodeResponse[T any](t *testing.T, raw string) Response[T] {
 	t.Helper()
 
