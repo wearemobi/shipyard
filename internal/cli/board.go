@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -91,14 +92,19 @@ func writeBoard(w io.Writer, view core.BoardView) error {
 
 		rows := make([][]string, 0, len(column.Items))
 		for _, item := range column.Items {
+			blockedBy := ""
+			if blockers := view.BlockedBy[item.Key]; len(blockers) > 0 {
+				blockedBy = strings.Join(blockers, ", ")
+			}
 			rows = append(rows, []string{
 				item.Key,
 				string(item.Type),
 				item.Title,
 				stringOrEmpty(item.Assignee),
+				blockedBy,
 			})
 		}
-		if err := writeTable(w, []string{"KEY", "TYPE", "TITLE", "ASSIGNEE"}, rows); err != nil {
+		if err := writeTable(w, []string{"KEY", "TYPE", "TITLE", "ASSIGNEE", "BLOCKED_BY"}, rows); err != nil {
 			return err
 		}
 	}

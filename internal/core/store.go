@@ -20,6 +20,7 @@ type Reader interface {
 	ListLinks(ctx context.Context, oid string) ([]Link, error)
 	SearchObjects(ctx context.Context, query string, filter ListFilter) (Page[Object], error)
 	ListActivity(ctx context.Context, oid *string, limit int) ([]Activity, error)
+	ListActiveBlockers(ctx context.Context, dstOID string) ([]string, error)
 }
 
 // ObjectWriter gestiona la tabla base objects y las secuencias de keys.

@@ -605,6 +605,12 @@ func TestLinkUniqueness(t *testing.T) {
 	if len(links) != 1 {
 		t.Fatalf("len(links) = %d, want 1", len(links))
 	}
+	if links[0].SrcKey != "ISSUE-001" {
+		t.Fatalf("SrcKey = %q, want ISSUE-001", links[0].SrcKey)
+	}
+	if links[0].DstKey != "ISSUE-002" {
+		t.Fatalf("DstKey = %q, want ISSUE-002", links[0].DstKey)
+	}
 
 	err = store.Write(ctx, func(tx core.Transaction) error {
 		return tx.DeleteLink(ctx, link.SrcOID, link.LinkType, link.DstOID)

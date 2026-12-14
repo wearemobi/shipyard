@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/wearemobi/shipyard/internal/core"
+	"github.com/wearemobi/shipyard/internal/store/sqlite"
 )
 
 func TestCLITaskCreateUpdateAndShowMD(t *testing.T) {
@@ -179,5 +181,94 @@ func TestCLITaskClaimAndRelease(t *testing.T) {
 	}
 	if response.Error.Code != "CONFLICT" {
 		t.Fatalf("expected CONFLICT, got %q", response.Error.Code)
+	}
+}
+
+func TestCLITaskShowExpand(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	if code, _, stderr := runCLI(t, "init", "--user", "alice"); code != 0 {
+		t.Fatalf("init workspace: exit %d stderr=%s", code, stderr)
+	}
+
+	ctx := context.Background()
+	store, err := sqlite.Open(ctx, filepath.Join(dir, ".shipyard", "shipyard.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	app, err := core.New(store, core.WithUserContext(core.UserContext{User: "alice"}))
+	if err != nil {
+		t.Fatalf("new app: %v", err)
+	}
+	project, err := app.CreateProject(ctx, core.CreateProjectInput{Slug: "shipyard", Title: "ShipYard"})
+	if err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+	issue, err := app.CreateIssue(ctx, core.CreateIssueInput{ProjectRef: project.Key, IssueType: core.IssueFeature, Title: "Parent issue"})
+	if err != nil {
+		t.Fatalf("create issue: %v", err)
+	}
+	task, err := app.CreateTask(ctx, core.CreateTaskInput{
+		IssueKey:   &issue.Item.Key,
+		ProjectRef: &project.Key,
+		TaskType:   core.TaskBuild,
+		Title:      "Build it",
+	})
+	if err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+
+	if code, _, stderr := runCLI(t, "link", task.Item.Key, "blocks", issue.Item.Key); code != 0 {
+		t.Fatalf("link task blocks issue: exit %d stderr=%s", code, stderr)
+	}
+
+	// No-regression: JSON without --expand returns Task item.
+	code, stdout, stderr := runCLI(t, "task", "show", task.Item.Key, "--json")
+	shown := requireSuccess[core.Task](t, code, stdout, stderr)
+	if shown.Key != task.Item.Key {
+		t.Fatalf("expected task %q, got %q", task.Item.Key, shown.Key)
+	}
+
+	// Expand JSON.
+	code, stdout, stderr = runCLI(t, "task", "show", task.Item.Key, "--expand", "--json")
+	expanded := requireSuccess[core.ExpandedDetail[core.Task]](t, code, stdout, stderr)
+	if expanded.Item.Key != task.Item.Key {
+		t.Fatalf("expected expanded task key %q, got %q", task.Item.Key, expanded.Item.Key)
+	}
+	foundIssue := false
+	for _, obj := range expanded.LinkedObjects {
+		if obj.Key == issue.Item.Key {
+			foundIssue = true
+		}
+	}
+	if !foundIssue {
+		t.Fatalf("expected linked issue %q, got %+v", issue.Item.Key, expanded.LinkedObjects)
+	}
+	foundLink := false
+	for _, l := range expanded.Links {
+		if l.SrcKey == "" || l.DstKey == "" {
+			t.Fatalf("expected src/dst key populated, got %+v", l)
+		}
+		if l.SrcKey == task.Item.Key && l.DstKey == issue.Item.Key && l.LinkType == core.LinkBlocks {
+			foundLink = true
+		}
+	}
+	if !foundLink {
+		t.Fatalf("expected task blocks issue link, got %+v", expanded.Links)
+	}
+
+	// Expand human.
+	code, stdout, stderr = runCLI(t, "task", "show", task.Item.Key, "--expand")
+	if code != 0 {
+		t.Fatalf("task show --expand failed: exit %d stderr=%s", code, stderr)
+	}
+	for _, want := range []string{"LINKS:", "LINK_TYPE", "DIRECTION", "KEY", "STATUS", "TITLE", "blocks", "out", issue.Item.Key} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("expected human expanded task output to contain %q, got:\n%s", want, stdout)
+		}
 	}
 }

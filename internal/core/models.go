@@ -100,6 +100,8 @@ type Link struct {
 	ID        string   `json:"id"`
 	SrcOID    string   `json:"src_oid"`
 	DstOID    string   `json:"dst_oid"`
+	SrcKey    string   `json:"src_key,omitempty"`
+	DstKey    string   `json:"dst_key,omitempty"`
 	LinkType  LinkType `json:"link_type"`
 	CreatedAt string   `json:"created_at"`
 }
@@ -135,6 +137,13 @@ type Detail[T any] struct {
 	Item    T        `json:"item"`
 	Content *Content `json:"content,omitempty"`
 	Links   []Link   `json:"links,omitempty"`
+}
+
+type ExpandedDetail[T any] struct {
+	Item          T        `json:"item"`
+	Content       *Content `json:"content,omitempty"`
+	Links         []Link   `json:"links,omitempty"`
+	LinkedObjects []Object `json:"linked_objects,omitempty"`
 }
 
 type Page[T any] struct {

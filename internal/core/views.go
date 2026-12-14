@@ -40,6 +40,21 @@ func (a *App) Board(ctx context.Context, filter ListFilter) (*BoardView, error) 
 	}
 
 	view.Cols = buildBoardColumns(grouped, filter.Type)
+
+	blockedBy := make(map[string][]string)
+	for _, object := range page.Items {
+		blockers, err := a.store.ListActiveBlockers(ctx, object.ID)
+		if err != nil {
+			return nil, fmt.Errorf("board blockers for %q: %w", object.Key, err)
+		}
+		if len(blockers) > 0 {
+			blockedBy[object.Key] = blockers
+		}
+	}
+	if len(blockedBy) > 0 {
+		view.BlockedBy = blockedBy
+	}
+
 	return view, nil
 }
 
@@ -81,6 +96,51 @@ func (a *App) Search(ctx context.Context, query string, filter ListFilter) (Page
 		return Page[Object]{}, fmt.Errorf("search %q: %w", query, err)
 	}
 	return page, nil
+}
+
+// Expand devuelve el detalle base de un objeto y sus objetos enlazados directos (1 salto).
+func (a *App) Expand(ctx context.Context, key string) (*ExpandedDetail[Object], error) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return nil, fmt.Errorf("expand: empty key: %w", ErrInvalidInput)
+	}
+
+	object, err := a.store.GetObjectByKey(ctx, key)
+	if err != nil {
+		return nil, fmt.Errorf("expand object %q: %w", key, err)
+	}
+
+	content, links, err := a.objectDetail(ctx, object.ID, nil)
+	if err != nil {
+		return nil, fmt.Errorf("expand object %q: %w", key, err)
+	}
+
+	seen := map[string]struct{}{object.ID: {}}
+	linked := make([]Object, 0, len(links))
+	for _, link := range links {
+		otherID := link.DstOID
+		if otherID == object.ID {
+			otherID = link.SrcOID
+		}
+		if _, ok := seen[otherID]; ok {
+			continue
+		}
+		seen[otherID] = struct{}{}
+
+		other, err := a.store.GetObjectByID(ctx, otherID)
+		if err != nil {
+			return nil, fmt.Errorf("expand object %q: resolve linked object %q: %w", key, otherID, err)
+		}
+		linked = append(linked, *other)
+	}
+	sort.Slice(linked, func(i, j int) bool { return linked[i].Key < linked[j].Key })
+
+	return &ExpandedDetail[Object]{
+		Item:          *object,
+		Content:       content,
+		Links:         links,
+		LinkedObjects: linked,
+	}, nil
 }
 
 // Log devuelve la timeline general o la de un objeto concreto.

@@ -55,28 +55,83 @@ func (q *Queries) InsertLink(ctx context.Context, arg InsertLinkParams) error {
 	return err
 }
 
-const listLinks = `-- name: ListLinks :many
-SELECT id, src_oid, dst_oid, link_type, created_at
-FROM links
-WHERE src_oid = ?1 OR dst_oid = ?1
-ORDER BY created_at ASC, id ASC
+const listActiveBlockers = `-- name: ListActiveBlockers :many
+SELECT src.key AS src_key
+FROM links l
+JOIN objects src ON src.id = l.src_oid
+WHERE l.dst_oid = ?1
+  AND l.link_type = 'blocks'
+  AND src.archived_at IS NULL
+  AND src.status NOT IN ('done', 'closed', 'canceled', 'superseded')
+ORDER BY src.key ASC
 `
 
-func (q *Queries) ListLinks(ctx context.Context, oid string) ([]Link, error) {
+func (q *Queries) ListActiveBlockers(ctx context.Context, dstOid string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveBlockers, dstOid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var src_key string
+		if err := rows.Scan(&src_key); err != nil {
+			return nil, err
+		}
+		items = append(items, src_key)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLinks = `-- name: ListLinks :many
+SELECT
+    l.id,
+    l.src_oid,
+    l.dst_oid,
+    l.link_type,
+    l.created_at,
+    src.key AS src_key,
+    dst.key AS dst_key
+FROM links l
+JOIN objects src ON src.id = l.src_oid
+JOIN objects dst ON dst.id = l.dst_oid
+WHERE l.src_oid = ?1 OR l.dst_oid = ?1
+ORDER BY l.created_at ASC, l.id ASC
+`
+
+type ListLinksRow struct {
+	ID        string
+	SrcOid    string
+	DstOid    string
+	LinkType  string
+	CreatedAt string
+	SrcKey    string
+	DstKey    string
+}
+
+func (q *Queries) ListLinks(ctx context.Context, oid string) ([]ListLinksRow, error) {
 	rows, err := q.db.QueryContext(ctx, listLinks, oid)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Link{}
+	items := []ListLinksRow{}
 	for rows.Next() {
-		var i Link
+		var i ListLinksRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.SrcOid,
 			&i.DstOid,
 			&i.LinkType,
 			&i.CreatedAt,
+			&i.SrcKey,
+			&i.DstKey,
 		); err != nil {
 			return nil, err
 		}
