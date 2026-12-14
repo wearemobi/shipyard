@@ -140,8 +140,9 @@ type BoardColumn struct {
 
 // BoardView representa el tablero con sus columnas y, opcionalmente, el sprint.
 type BoardView struct {
-	Sprint *Sprint       `json:"sprint,omitempty"`
-	Cols   []BoardColumn `json:"columns"`
+	Sprint    *Sprint             `json:"sprint,omitempty"`
+	Cols      []BoardColumn       `json:"columns"`
+	BlockedBy map[string][]string `json:"blocked_by,omitempty"`
 }
 
 type objectDraft struct {

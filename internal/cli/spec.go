@@ -124,6 +124,7 @@ func newSpecListCmd(rt *runtime) *cobra.Command {
 func newSpecShowCmd(rt *runtime) *cobra.Command {
 	var markdown bool
 	var version int
+	var expand bool
 
 	cmd := &cobra.Command{
 		Use:   "show <key>",
@@ -143,6 +144,25 @@ func newSpecShowCmd(rt *runtime) *cobra.Command {
 				return err
 			}
 
+			if expand {
+				expanded, err := app.Expand(cmd.Context(), detail.Item.Key)
+				if err != nil {
+					return err
+				}
+				if rt.jsonMode {
+					return writeResponse(cmd, core.ExpandedDetail[core.Object]{
+						Item:          detail.Item,
+						Content:       detail.Content,
+						Links:         expanded.Links,
+						LinkedObjects: expanded.LinkedObjects,
+					})
+				}
+				if err := writeSpec(cmd.OutOrStdout(), *detail); err != nil {
+					return err
+				}
+				return writeExpandedLinks(cmd.OutOrStdout(), detail.Item.ID, expanded.Links, expanded.LinkedObjects)
+			}
+
 			if rt.jsonMode {
 				return writeResponse(cmd, *detail)
 			}
@@ -155,6 +175,7 @@ func newSpecShowCmd(rt *runtime) *cobra.Command {
 
 	cmd.Flags().BoolVar(&markdown, "md", false, "print the spec as markdown")
 	cmd.Flags().IntVar(&version, "version", 0, "read a specific body revision")
+	cmd.Flags().BoolVar(&expand, "expand", false, "include directly linked objects")
 	return cmd
 }
 

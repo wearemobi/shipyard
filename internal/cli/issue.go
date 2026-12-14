@@ -136,6 +136,7 @@ func newIssueListCmd(rt *runtime) *cobra.Command {
 func newIssueShowCmd(rt *runtime) *cobra.Command {
 	var markdown bool
 	var version int
+	var expand bool
 
 	cmd := &cobra.Command{
 		Use:   "show <key>",
@@ -152,6 +153,25 @@ func newIssueShowCmd(rt *runtime) *cobra.Command {
 				return err
 			}
 
+			if expand {
+				expanded, err := app.Expand(cmd.Context(), detail.Item.Key)
+				if err != nil {
+					return err
+				}
+				if rt.jsonMode {
+					return writeResponse(cmd, core.ExpandedDetail[core.Issue]{
+						Item:          detail.Item,
+						Content:       detail.Content,
+						Links:         expanded.Links,
+						LinkedObjects: expanded.LinkedObjects,
+					})
+				}
+				if err := writeIssue(cmd.OutOrStdout(), *detail); err != nil {
+					return err
+				}
+				return writeExpandedLinks(cmd.OutOrStdout(), detail.Item.ID, expanded.Links, expanded.LinkedObjects)
+			}
+
 			if rt.jsonMode {
 				return writeResponse(cmd, *detail)
 			}
@@ -164,6 +184,7 @@ func newIssueShowCmd(rt *runtime) *cobra.Command {
 
 	cmd.Flags().BoolVar(&markdown, "md", false, "print the issue as markdown")
 	cmd.Flags().IntVar(&version, "version", 0, "read a specific body revision")
+	cmd.Flags().BoolVar(&expand, "expand", false, "include directly linked objects")
 	return cmd
 }
 
@@ -257,6 +278,49 @@ func parseIssueType(raw string) (core.IssueType, error) {
 	default:
 		return "", fmt.Errorf("invalid issue type %q (want feature|bug|chore): %w", raw, core.ErrInvalidInput)
 	}
+}
+
+func writeExpandedLinks(w io.Writer, itemID string, links []core.Link, linkedObjects []core.Object) error {
+	linkedByID := make(map[string]core.Object, len(linkedObjects))
+	for _, object := range linkedObjects {
+		linkedByID[object.ID] = object
+	}
+
+	if _, err := fmt.Fprintln(w, "LINKS:"); err != nil {
+		return fmt.Errorf("write links header: %w", err)
+	}
+
+	rows := make([][]string, 0, len(links))
+	for _, link := range links {
+		direction := "out"
+		otherID := link.DstOID
+		otherKey := link.DstKey
+		if link.DstOID == itemID {
+			direction = "in"
+			otherID = link.SrcOID
+			otherKey = link.SrcKey
+		}
+
+		status := ""
+		title := ""
+		if other, ok := linkedByID[otherID]; ok {
+			if otherKey == "" {
+				otherKey = other.Key
+			}
+			status = other.Status
+			title = other.Title
+		}
+
+		rows = append(rows, []string{
+			string(link.LinkType),
+			direction,
+			otherKey,
+			status,
+			title,
+		})
+	}
+
+	return writeTable(w, []string{"LINK_TYPE", "DIRECTION", "KEY", "STATUS", "TITLE"}, rows)
 }
 
 // optionalVersion convierte --version en puntero solo cuando fue provisto.

@@ -323,3 +323,69 @@ func TestCLILinkAndUnlink(t *testing.T) {
 		}
 	}
 }
+
+func TestCLIBoardShowsActiveBlockers(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	if code, _, stderr := runCLI(t, "init", "--user", "alice"); code != 0 {
+		t.Fatalf("init workspace: exit %d stderr=%s", code, stderr)
+	}
+
+	ctx := context.Background()
+	store, err := sqlite.Open(ctx, filepath.Join(dir, ".shipyard", "shipyard.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	app, err := core.New(store, core.WithUserContext(core.UserContext{User: "alice"}))
+	if err != nil {
+		t.Fatalf("new app: %v", err)
+	}
+	project, err := app.CreateProject(ctx, core.CreateProjectInput{Slug: "shipyard", Title: "ShipYard"})
+	if err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+	blocker, err := app.CreateIssue(ctx, core.CreateIssueInput{ProjectRef: project.Key, IssueType: core.IssueBug, Title: "Blocker"})
+	if err != nil {
+		t.Fatalf("create blocker issue: %v", err)
+	}
+	blocked, err := app.CreateIssue(ctx, core.CreateIssueInput{ProjectRef: project.Key, IssueType: core.IssueFeature, Title: "Blocked"})
+	if err != nil {
+		t.Fatalf("create blocked issue: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+
+	if code, _, stderr := runCLI(t, "link", blocker.Item.Key, "blocks", blocked.Item.Key); code != 0 {
+		t.Fatalf("link blocker: exit %d stderr=%s", code, stderr)
+	}
+
+	code, stdout, stderr := runCLI(t, "board", "--project", "shipyard", "--json")
+	view := requireSuccess[core.BoardView](t, code, stdout, stderr)
+	got := view.BlockedBy[blocked.Item.Key]
+	if len(got) != 1 || got[0] != blocker.Item.Key {
+		t.Fatalf("expected blocked_by[%s]=[%s], got %+v", blocked.Item.Key, blocker.Item.Key, view.BlockedBy)
+	}
+
+	code, stdout, stderr = runCLI(t, "board", "--project", "shipyard")
+	if code != 0 {
+		t.Fatalf("board human failed: exit %d stderr=%s", code, stderr)
+	}
+	for _, want := range []string{"BLOCKED_BY", blocker.Item.Key, blocked.Item.Key} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("expected human board to contain %q, got:\n%s", want, stdout)
+		}
+	}
+
+	// When blocker is done, it should no longer block.
+	if code, _, stderr := runCLI(t, "issue", "update", blocker.Item.Key, "--status", "done", "--json"); code != 0 {
+		t.Fatalf("update blocker to done failed: exit %d stderr=%s", code, stderr)
+	}
+
+	code, stdout, stderr = runCLI(t, "board", "--project", "shipyard", "--json")
+	view = requireSuccess[core.BoardView](t, code, stdout, stderr)
+	if blockers, ok := view.BlockedBy[blocked.Item.Key]; ok && len(blockers) > 0 {
+		t.Fatalf("expected no active blockers after done, got %+v", view.BlockedBy)
+	}
+}

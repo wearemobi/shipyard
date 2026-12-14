@@ -31,8 +31,9 @@ type Querier interface {
 	InsertSprint(ctx context.Context, arg InsertSprintParams) error
 	InsertTask(ctx context.Context, arg InsertTaskParams) error
 	IsValidStatus(ctx context.Context, arg IsValidStatusParams) (int64, error)
+	ListActiveBlockers(ctx context.Context, dstOid string) ([]string, error)
 	ListActivity(ctx context.Context, arg ListActivityParams) ([]ListActivityRow, error)
-	ListLinks(ctx context.Context, oid string) ([]Link, error)
+	ListLinks(ctx context.Context, oid string) ([]ListLinksRow, error)
 	ListObjects(ctx context.Context, arg ListObjectsParams) ([]Object, error)
 	ListProjects(ctx context.Context) ([]ListProjectsRow, error)
 	ListSprints(ctx context.Context) ([]ListSprintsRow, error)

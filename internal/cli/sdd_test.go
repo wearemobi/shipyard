@@ -204,3 +204,135 @@ func TestCLIConflictIfVersion(t *testing.T) {
 		t.Fatalf("expected CONFLICT, got %q", response.Error.Code)
 	}
 }
+
+func TestCLIIssueAndSpecShowExpand(t *testing.T) {
+	initWorkspace(t)
+
+	code, stdout, stderr := runCLI(t,
+		"issue", "create",
+		"--project", "shipyard",
+		"--type", "feature",
+		"--title", "Graph visibility",
+		"--body", "Issue body",
+		"--json",
+	)
+	issue := requireSuccess[core.Detail[core.Issue]](t, code, stdout, stderr)
+
+	code, stdout, stderr = runCLI(t,
+		"spec", "create",
+		"--issue", issue.Item.Key,
+		"--title", "Graph spec",
+		"--body", "Spec body",
+		"--json",
+	)
+	spec := requireSuccess[core.Detail[core.Object]](t, code, stdout, stderr)
+
+	code, _, stderr = runCLI(t, "link", issue.Item.Key, "links_to", spec.Item.Key)
+	if code != 0 {
+		t.Fatalf("link issue->spec failed: exit %d stderr=%s", code, stderr)
+	}
+
+	// No-regression: JSON shape without --expand remains Detail.
+	code, stdout, stderr = runCLI(t, "issue", "show", issue.Item.Key, "--json")
+	issueDetail := requireSuccess[core.Detail[core.Issue]](t, code, stdout, stderr)
+	if issueDetail.Item.Key != issue.Item.Key {
+		t.Fatalf("expected issue detail key %q, got %q", issue.Item.Key, issueDetail.Item.Key)
+	}
+	foundIssueToSpec := false
+	for _, l := range issueDetail.Links {
+		if l.SrcKey == "" || l.DstKey == "" {
+			t.Fatalf("expected src_key/dst_key populated, got %+v", l)
+		}
+		if l.SrcKey == issue.Item.Key && l.DstKey == spec.Item.Key && l.LinkType == core.LinkLinksTo {
+			foundIssueToSpec = true
+		}
+	}
+	if !foundIssueToSpec {
+		t.Fatalf("expected issue->spec link in detail, got %+v", issueDetail.Links)
+	}
+
+	// Issue show --expand JSON.
+	code, stdout, stderr = runCLI(t, "issue", "show", issue.Item.Key, "--expand", "--json")
+	expandedIssue := requireSuccess[core.ExpandedDetail[core.Issue]](t, code, stdout, stderr)
+	if expandedIssue.Item.Key != issue.Item.Key {
+		t.Fatalf("expected expanded issue key %q, got %q", issue.Item.Key, expandedIssue.Item.Key)
+	}
+	foundLinkedSpec := false
+	for _, obj := range expandedIssue.LinkedObjects {
+		if obj.Key == spec.Item.Key {
+			foundLinkedSpec = true
+		}
+	}
+	if !foundLinkedSpec {
+		t.Fatalf("expected linked spec %q, got %+v", spec.Item.Key, expandedIssue.LinkedObjects)
+	}
+	foundExpandedLink := false
+	for _, l := range expandedIssue.Links {
+		if l.SrcKey == "" || l.DstKey == "" {
+			t.Fatalf("expected src/dst keys on expanded link, got %+v", l)
+		}
+		if l.SrcKey == issue.Item.Key && l.DstKey == spec.Item.Key {
+			foundExpandedLink = true
+		}
+	}
+	if !foundExpandedLink {
+		t.Fatalf("expected issue->spec link in expanded links, got %+v", expandedIssue.Links)
+	}
+
+	// Issue show --expand human.
+	code, stdout, stderr = runCLI(t, "issue", "show", issue.Item.Key, "--expand")
+	if code != 0 {
+		t.Fatalf("issue show --expand failed: exit %d stderr=%s", code, stderr)
+	}
+	for _, want := range []string{"LINKS:", "LINK_TYPE", "DIRECTION", "KEY", "STATUS", "TITLE", "links_to", "out", spec.Item.Key} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("expected human expanded issue output to contain %q, got:\n%s", want, stdout)
+		}
+	}
+
+	// Spec show no-regression without --expand.
+	code, stdout, stderr = runCLI(t, "spec", "show", spec.Item.Key, "--json")
+	specDetail := requireSuccess[core.Detail[core.Object]](t, code, stdout, stderr)
+	if specDetail.Item.Key != spec.Item.Key {
+		t.Fatalf("expected spec detail key %q, got %q", spec.Item.Key, specDetail.Item.Key)
+	}
+	foundSpecLink := false
+	for _, l := range specDetail.Links {
+		if l.SrcKey == "" || l.DstKey == "" {
+			t.Fatalf("expected src_key/dst_key populated on spec link, got %+v", l)
+		}
+		if l.DstKey == spec.Item.Key || l.SrcKey == spec.Item.Key {
+			foundSpecLink = true
+		}
+	}
+	if !foundSpecLink {
+		t.Fatalf("expected spec links to include spec key, got %+v", specDetail.Links)
+	}
+
+	// Spec show --expand JSON.
+	code, stdout, stderr = runCLI(t, "spec", "show", spec.Item.Key, "--expand", "--json")
+	expandedSpec := requireSuccess[core.ExpandedDetail[core.Object]](t, code, stdout, stderr)
+	if expandedSpec.Item.Key != spec.Item.Key {
+		t.Fatalf("expected expanded spec key %q, got %q", spec.Item.Key, expandedSpec.Item.Key)
+	}
+	foundLinkedIssue := false
+	for _, obj := range expandedSpec.LinkedObjects {
+		if obj.Key == issue.Item.Key {
+			foundLinkedIssue = true
+		}
+	}
+	if !foundLinkedIssue {
+		t.Fatalf("expected linked issue %q, got %+v", issue.Item.Key, expandedSpec.LinkedObjects)
+	}
+
+	// Spec show --expand human.
+	code, stdout, stderr = runCLI(t, "spec", "show", spec.Item.Key, "--expand")
+	if code != 0 {
+		t.Fatalf("spec show --expand failed: exit %d stderr=%s", code, stderr)
+	}
+	for _, want := range []string{"LINKS:", "links_to", "in", issue.Item.Key} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("expected human expanded spec output to contain %q, got:\n%s", want, stdout)
+		}
+	}
+}

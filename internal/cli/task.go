@@ -142,6 +142,7 @@ func newTaskListCmd(rt *runtime) *cobra.Command {
 func newTaskShowCmd(rt *runtime) *cobra.Command {
 	var markdown bool
 	var version int
+	var expand bool
 
 	cmd := &cobra.Command{
 		Use:   "show <key>",
@@ -163,6 +164,25 @@ func newTaskShowCmd(rt *runtime) *cobra.Command {
 				return err
 			}
 
+			if expand {
+				expanded, err := app.Expand(cmd.Context(), detail.Item.Key)
+				if err != nil {
+					return err
+				}
+				if rt.jsonMode {
+					return writeResponse(cmd, core.ExpandedDetail[core.Task]{
+						Item:          detail.Item,
+						Content:       detail.Content,
+						Links:         expanded.Links,
+						LinkedObjects: expanded.LinkedObjects,
+					})
+				}
+				if err := writeTask(cmd.OutOrStdout(), detail.Item); err != nil {
+					return err
+				}
+				return writeExpandedLinks(cmd.OutOrStdout(), detail.Item.ID, expanded.Links, expanded.LinkedObjects)
+			}
+
 			if markdown {
 				var content *string
 				if detail.Content != nil {
@@ -179,6 +199,7 @@ func newTaskShowCmd(rt *runtime) *cobra.Command {
 
 	cmd.Flags().BoolVar(&markdown, "md", false, "render the task as markdown")
 	cmd.Flags().IntVar(&version, "version", 0, "show a specific content version")
+	cmd.Flags().BoolVar(&expand, "expand", false, "include directly linked objects")
 	return cmd
 }
 

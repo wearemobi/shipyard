@@ -406,9 +406,25 @@ func (r *reader) ListLinks(ctx context.Context, oid string) ([]core.Link, error)
 
 	links := make([]core.Link, 0, len(rows))
 	for _, row := range rows {
-		links = append(links, linkFromRow(row))
+		links = append(links, core.Link{
+			ID:        row.ID,
+			SrcOID:    row.SrcOid,
+			DstOID:    row.DstOid,
+			SrcKey:    row.SrcKey,
+			DstKey:    row.DstKey,
+			LinkType:  core.LinkType(row.LinkType),
+			CreatedAt: row.CreatedAt,
+		})
 	}
 	return links, nil
+}
+
+func (r *reader) ListActiveBlockers(ctx context.Context, dstOID string) ([]string, error) {
+	keys, err := r.q.ListActiveBlockers(ctx, dstOID)
+	if err != nil {
+		return nil, fmt.Errorf("list active blockers for object %q: %w", dstOID, mapError(err))
+	}
+	return keys, nil
 }
 
 func (r *reader) SearchObjects(ctx context.Context, query string, filter core.ListFilter) (core.Page[core.Object], error) {
@@ -816,15 +832,6 @@ func objectFromFields(
 	}
 }
 
-func linkFromRow(row sqlcdb.Link) core.Link {
-	return core.Link{
-		ID:        row.ID,
-		SrcOID:    row.SrcOid,
-		DstOID:    row.DstOid,
-		LinkType:  core.LinkType(row.LinkType),
-		CreatedAt: row.CreatedAt,
-	}
-}
 
 func pointerNullString(value *string) sql.NullString {
 	if value == nil {
