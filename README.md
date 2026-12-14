@@ -4,7 +4,7 @@
 
 Built for both developers and AI agents in mind.
 
-> `v0.3.0` released — see the [roadmap](SHIPYARD.md#6-roadmap).
+> `v0.4.0` released — see the [roadmap](SHIPYARD.md#6-roadmap).
 
 ## Features
 
