@@ -4,7 +4,7 @@
 
 Built for both developers and AI agents in mind.
 
-> `v0.1.0` released — see the [roadmap](SHIPYARD.md#6-roadmap).
+> `v0.2.0` released — see the [roadmap](SHIPYARD.md#6-roadmap).
 
 ## Features
 
@@ -26,16 +26,17 @@ Install `sy` into your `$PATH` (`$GOBIN` / `$(go env GOPATH)/bin`):
 go install ./cmd/sy
 ```
 
-If `sy` is not found in your shell, make sure `$(go env GOPATH)/bin` is in your `PATH`:
+If `sy` is not found in your shell (`zsh: command not found: sy`), add `$(go env GOPATH)/bin` to your shell profile (`~/.zshrc` or `~/.bashrc`):
 
 ```bash
 export PATH="$(go env GOPATH)/bin:$PATH"
 ```
 
-Or build a standalone local binary without installing:
+Or build and install into a system `PATH` directory (recommended on remote SSH hosts, since non-interactive `ssh` shells do not source `~/.zshrc` or `~/.bashrc`):
 
 ```bash
 CGO_ENABLED=0 go build -o ./bin/sy ./cmd/sy
+sudo install -m 0755 ./bin/sy /usr/local/bin/sy
 ```
 
 Verify the binary:
