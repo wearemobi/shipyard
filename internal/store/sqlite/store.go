@@ -22,11 +22,25 @@ import (
 var migrationFS embed.FS
 
 const (
-	migrationFileName = "migrations/0001_init.sql"
-	schemaVersion     = 1
-	defaultPageLimit  = 50
-	maxPageLimit      = 500
+	defaultPageLimit = 50
+	maxPageLimit     = 500
 )
+
+// migration is one incremental schema step applied in order. The embedded
+// SQL files live in migrations/ and each bumps PRAGMA user_version.
+type migration struct {
+	version int
+	file    string
+}
+
+// schemaMigrations is the ordered migration plan. It is a function (not a
+// package-level variable) so the package keeps zero mutable globals.
+func schemaMigrations() []migration {
+	return []migration{
+		{version: 1, file: "migrations/0001_init.sql"},
+		{version: 2, file: "migrations/0002_qa.sql"},
+	}
+}
 
 var _ core.Store = (*Store)(nil)
 
@@ -82,19 +96,32 @@ func Open(ctx context.Context, dbPath string) (*Store, error) {
 	}, nil
 }
 
-// Migrate aplica la migración inicial una sola vez usando PRAGMA user_version.
+// Migrate aplica en orden las migraciones pendientes según PRAGMA user_version.
+// Existing workspaces migrate incrementally without losing previous data.
 func (s *Store) Migrate(ctx context.Context) error {
 	var currentVersion int
 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&currentVersion); err != nil {
 		return fmt.Errorf("read schema version: %w", mapError(err))
 	}
-	if currentVersion >= schemaVersion {
-		return nil
-	}
 
-	schema, err := migrationFS.ReadFile(migrationFileName)
+	for _, step := range schemaMigrations() {
+		if currentVersion >= step.version {
+			continue
+		}
+		if err := s.applyMigration(ctx, step); err != nil {
+			return err
+		}
+		currentVersion = step.version
+	}
+	return nil
+}
+
+// applyMigration runs a single migration file and records its version in the
+// same transaction, so a failure leaves the schema untouched.
+func (s *Store) applyMigration(ctx context.Context, step migration) error {
+	schema, err := migrationFS.ReadFile(step.file)
 	if err != nil {
-		return fmt.Errorf("read embedded migration %q: %w", migrationFileName, err)
+		return fmt.Errorf("read embedded migration %q: %w", step.file, err)
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -105,25 +132,25 @@ func (s *Store) Migrate(ctx context.Context) error {
 	if _, err := tx.ExecContext(ctx, string(schema)); err != nil {
 		if rollbackErr := tx.Rollback(); rollbackErr != nil {
 			return errors.Join(
-				fmt.Errorf("apply migration %q: %w", migrationFileName, mapError(err)),
+				fmt.Errorf("apply migration %q: %w", step.file, mapError(err)),
 				fmt.Errorf("rollback migration: %w", rollbackErr),
 			)
 		}
-		return fmt.Errorf("apply migration %q: %w", migrationFileName, mapError(err))
+		return fmt.Errorf("apply migration %q: %w", step.file, mapError(err))
 	}
 
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", step.version)); err != nil {
 		if rollbackErr := tx.Rollback(); rollbackErr != nil {
 			return errors.Join(
-				fmt.Errorf("set schema version %d: %w", schemaVersion, mapError(err)),
+				fmt.Errorf("set schema version %d: %w", step.version, mapError(err)),
 				fmt.Errorf("rollback migration: %w", rollbackErr),
 			)
 		}
-		return fmt.Errorf("set schema version %d: %w", schemaVersion, mapError(err))
+		return fmt.Errorf("set schema version %d: %w", step.version, mapError(err))
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit migration: %w", mapError(err))
+		return fmt.Errorf("commit migration %q: %w", step.file, mapError(err))
 	}
 	return nil
 }
@@ -530,6 +557,148 @@ func (r *reader) ListActivity(ctx context.Context, oid *string, limit int) ([]co
 	return activities, nil
 }
 
+func (r *reader) GetTestcaseByKey(ctx context.Context, key string) (*core.Testcase, error) {
+	row, err := r.q.GetTestcaseByKey(ctx, key)
+	if err != nil {
+		return nil, fmt.Errorf("get testcase by key %q: %w", key, mapError(err))
+	}
+
+	testcase := core.Testcase{
+		Object: objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+		Mode:   core.TestcaseMode(row.Mode),
+	}
+	return &testcase, nil
+}
+
+func (r *reader) ListTestcases(ctx context.Context, filter core.ListFilter) (core.Page[core.Testcase], error) {
+	filter, err := normalizeFilter(filter)
+	if err != nil {
+		return core.Page[core.Testcase]{}, err
+	}
+
+	rows, err := r.q.ListTestcases(ctx, sqlcdb.ListTestcasesParams{
+		Status:    optionalString(filter.Status),
+		Namespace: optionalString(filter.Namespace),
+		Release:   optionalString(filter.Release),
+		Assignee:  optionalString(filter.Assignee),
+	})
+	if err != nil {
+		return core.Page[core.Testcase]{}, fmt.Errorf("list testcases: %w", mapError(err))
+	}
+
+	testcases := make([]core.Testcase, 0, len(rows))
+	for _, row := range rows {
+		testcases = append(testcases, core.Testcase{
+			Object: objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+			Mode:   core.TestcaseMode(row.Mode),
+		})
+	}
+	sortTestcases(testcases, filter.SortBy, filter.SortDesc)
+	return paginate(testcases, filter.Limit, filter.Offset), nil
+}
+
+func (r *reader) GetTestsuiteByKey(ctx context.Context, key string) (*core.Testsuite, error) {
+	row, err := r.q.GetTestsuiteByKey(ctx, key)
+	if err != nil {
+		return nil, fmt.Errorf("get testsuite by key %q: %w", key, mapError(err))
+	}
+
+	suite := core.Testsuite{Object: objectFromRow(row)}
+	return &suite, nil
+}
+
+func (r *reader) ListTestsuites(ctx context.Context, filter core.ListFilter) (core.Page[core.Testsuite], error) {
+	filter, err := normalizeFilter(filter)
+	if err != nil {
+		return core.Page[core.Testsuite]{}, err
+	}
+
+	rows, err := r.q.ListTestsuites(ctx, sqlcdb.ListTestsuitesParams{
+		Status:    optionalString(filter.Status),
+		Namespace: optionalString(filter.Namespace),
+		Release:   optionalString(filter.Release),
+		Assignee:  optionalString(filter.Assignee),
+	})
+	if err != nil {
+		return core.Page[core.Testsuite]{}, fmt.Errorf("list testsuites: %w", mapError(err))
+	}
+
+	suites := make([]core.Testsuite, 0, len(rows))
+	for _, row := range rows {
+		suites = append(suites, core.Testsuite{Object: objectFromRow(row)})
+	}
+	sortTestsuites(suites, filter.SortBy, filter.SortDesc)
+	return paginate(suites, filter.Limit, filter.Offset), nil
+}
+
+func (r *reader) ListSuiteCases(ctx context.Context, suiteOID string) ([]core.Testcase, error) {
+	rows, err := r.q.ListSuiteCases(ctx, suiteOID)
+	if err != nil {
+		return nil, fmt.Errorf("list cases for testsuite %q: %w", suiteOID, mapError(err))
+	}
+
+	testcases := make([]core.Testcase, 0, len(rows))
+	for _, row := range rows {
+		testcases = append(testcases, core.Testcase{
+			Object: objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+			Mode:   core.TestcaseMode(row.Mode),
+		})
+	}
+	return testcases, nil
+}
+
+func (r *reader) GetTestrunByKey(ctx context.Context, key string) (*core.Testrun, error) {
+	row, err := r.q.GetTestrunByKey(ctx, key)
+	if err != nil {
+		return nil, fmt.Errorf("get testrun by key %q: %w", key, mapError(err))
+	}
+
+	testrun := testrunFromRow(row)
+	return &testrun, nil
+}
+
+func (r *reader) ListTestruns(ctx context.Context, filter core.TestrunFilter) (core.Page[core.Testrun], error) {
+	filter = normalizeTestrunFilter(filter)
+
+	rows, err := r.q.ListTestruns(ctx, sqlcdb.ListTestrunsParams{
+		SuiteOid:  optionalString(filter.SuiteOID),
+		SprintOid: optionalString(filter.SprintOID),
+		Release:   optionalString(filter.Release),
+		Status:    optionalTestrunStatus(filter.Status),
+	})
+	if err != nil {
+		return core.Page[core.Testrun]{}, fmt.Errorf("list testruns: %w", mapError(err))
+	}
+
+	testruns := make([]core.Testrun, 0, len(rows))
+	for _, row := range rows {
+		testruns = append(testruns, testrunFromRow(row))
+	}
+	return paginate(testruns, filter.Limit, filter.Offset), nil
+}
+
+func (r *reader) ListTestrunResults(ctx context.Context, runID string) ([]core.TestrunResult, error) {
+	rows, err := r.q.ListTestrunResults(ctx, runID)
+	if err != nil {
+		return nil, fmt.Errorf("list results for testrun %q: %w", runID, mapError(err))
+	}
+
+	results := make([]core.TestrunResult, 0, len(rows))
+	for _, row := range rows {
+		results = append(results, core.TestrunResult{
+			ID:        row.ID,
+			RunID:     row.RunID,
+			CaseOID:   row.CaseOid,
+			CaseKey:   row.CaseKey,
+			CaseTitle: row.CaseTitle,
+			Status:    core.TestResultStatus(row.Status),
+			Notes:     nullStringPointer(row.Notes),
+			CreatedAt: row.CreatedAt,
+		})
+	}
+	return results, nil
+}
+
 // txStore implementa core.Transaction sobre una conexión ya abierta en BEGIN IMMEDIATE.
 type txStore struct {
 	*reader
@@ -745,6 +914,127 @@ func (t *txStore) UpdateSprint(ctx context.Context, sprint core.Sprint) error {
 	return nil
 }
 
+func (t *txStore) InsertTestcase(ctx context.Context, testcase core.Testcase) error {
+	err := t.q.InsertTestcase(ctx, sqlcdb.InsertTestcaseParams{
+		Oid:  testcase.ID,
+		Mode: string(testcase.Mode),
+	})
+	if err != nil {
+		return fmt.Errorf("insert testcase %q: %w", testcase.Key, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) UpdateTestcase(ctx context.Context, testcase core.Testcase) error {
+	affected, err := t.q.UpdateTestcase(ctx, sqlcdb.UpdateTestcaseParams{
+		Mode: string(testcase.Mode),
+		Oid:  testcase.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("update testcase %q: %w", testcase.Key, mapError(err))
+	}
+	if affected == 0 {
+		return fmt.Errorf("update testcase %q: %w", testcase.Key, core.ErrNotFound)
+	}
+	return nil
+}
+
+func (t *txStore) InsertTestsuite(ctx context.Context, suite core.Testsuite) error {
+	if err := t.q.InsertTestsuite(ctx, suite.ID); err != nil {
+		return fmt.Errorf("insert testsuite %q: %w", suite.Key, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) AddSuiteCase(ctx context.Context, suiteOID string, caseOID string) error {
+	position, err := t.q.GetNextSuiteCasePosition(ctx, suiteOID)
+	if err != nil {
+		return fmt.Errorf("next position for testsuite %q: %w", suiteOID, mapError(err))
+	}
+	err = t.q.AddSuiteCase(ctx, sqlcdb.AddSuiteCaseParams{
+		SuiteOid: suiteOID,
+		CaseOid:  caseOID,
+		Position: position,
+	})
+	if err != nil {
+		return fmt.Errorf("add testcase %q to testsuite %q: %w", caseOID, suiteOID, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) RemoveSuiteCase(ctx context.Context, suiteOID string, caseOID string) error {
+	affected, err := t.q.RemoveSuiteCase(ctx, sqlcdb.RemoveSuiteCaseParams{
+		SuiteOid: suiteOID,
+		CaseOid:  caseOID,
+	})
+	if err != nil {
+		return fmt.Errorf("remove testcase %q from testsuite %q: %w", caseOID, suiteOID, mapError(err))
+	}
+	if affected == 0 {
+		return fmt.Errorf("remove testcase %q from testsuite %q: %w", caseOID, suiteOID, core.ErrNotFound)
+	}
+	return nil
+}
+
+func (t *txStore) InsertTestrun(ctx context.Context, testrun core.Testrun) error {
+	err := t.q.InsertTestrun(ctx, sqlcdb.InsertTestrunParams{
+		ID:          testrun.ID,
+		Key:         testrun.Key,
+		Title:       testrun.Title,
+		SuiteOid:    pointerNullString(testrun.SuiteOID),
+		SprintOid:   pointerNullString(testrun.SprintOID),
+		Release:     pointerNullString(testrun.Release),
+		CommitSha:   pointerNullString(testrun.CommitSHA),
+		Status:      string(testrun.Status),
+		Executor:    testrun.Executor,
+		Verdict:     pointerNullString(testrun.Verdict),
+		Notes:       pointerNullString(testrun.Notes),
+		CreatedAt:   testrun.CreatedAt,
+		CompletedAt: pointerNullString(testrun.CompletedAt),
+	})
+	if err != nil {
+		return fmt.Errorf("insert testrun %q: %w", testrun.Key, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) UpdateTestrun(ctx context.Context, testrun core.Testrun) error {
+	affected, err := t.q.UpdateTestrun(ctx, sqlcdb.UpdateTestrunParams{
+		Title:       testrun.Title,
+		SuiteOid:    pointerNullString(testrun.SuiteOID),
+		SprintOid:   pointerNullString(testrun.SprintOID),
+		Release:     pointerNullString(testrun.Release),
+		CommitSha:   pointerNullString(testrun.CommitSHA),
+		Status:      string(testrun.Status),
+		Verdict:     pointerNullString(testrun.Verdict),
+		Notes:       pointerNullString(testrun.Notes),
+		CompletedAt: pointerNullString(testrun.CompletedAt),
+		ID:          testrun.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("update testrun %q: %w", testrun.Key, mapError(err))
+	}
+	if affected == 0 {
+		return fmt.Errorf("update testrun %q: %w", testrun.Key, core.ErrNotFound)
+	}
+	return nil
+}
+
+func (t *txStore) UpsertTestrunResult(ctx context.Context, result core.TestrunResult) error {
+	err := t.q.UpsertTestrunResult(ctx, sqlcdb.UpsertTestrunResultParams{
+		ID:        result.ID,
+		RunID:     result.RunID,
+		CaseOid:   result.CaseOID,
+		Status:    string(result.Status),
+		Notes:     pointerNullString(result.Notes),
+		CreatedAt: result.CreatedAt,
+	})
+	if err != nil {
+		return fmt.Errorf("upsert result for testrun %q: %w", result.RunID, mapError(err))
+	}
+	return nil
+}
+
 func (t *txStore) InsertContent(ctx context.Context, content core.Content) error {
 	if !isValidContentType(content.ContentType) {
 		return fmt.Errorf("insert content %q: invalid content type %q: %w", content.ID, content.ContentType, core.ErrInvalidInput)
@@ -873,6 +1163,24 @@ func objectFromFields(
 	}
 }
 
+func testrunFromRow(row sqlcdb.Testrun) core.Testrun {
+	return core.Testrun{
+		ID:          row.ID,
+		Key:         row.Key,
+		Title:       row.Title,
+		SuiteOID:    nullStringPointer(row.SuiteOid),
+		SprintOID:   nullStringPointer(row.SprintOid),
+		Release:     nullStringPointer(row.Release),
+		CommitSHA:   nullStringPointer(row.CommitSha),
+		Status:      core.TestrunStatus(row.Status),
+		Executor:    row.Executor,
+		Verdict:     nullStringPointer(row.Verdict),
+		Notes:       nullStringPointer(row.Notes),
+		CreatedAt:   row.CreatedAt,
+		CompletedAt: nullStringPointer(row.CompletedAt),
+	}
+}
+
 func pointerNullString(value *string) sql.NullString {
 	if value == nil {
 		return sql.NullString{}
@@ -906,6 +1214,26 @@ func optionalTaskType(value *core.TaskType) any {
 		return nil
 	}
 	return string(*value)
+}
+
+func optionalTestrunStatus(value *core.TestrunStatus) any {
+	if value == nil {
+		return nil
+	}
+	return string(*value)
+}
+
+func normalizeTestrunFilter(filter core.TestrunFilter) core.TestrunFilter {
+	if filter.Limit <= 0 {
+		filter.Limit = defaultPageLimit
+	}
+	if filter.Limit > maxPageLimit {
+		filter.Limit = maxPageLimit
+	}
+	if filter.Offset < 0 {
+		filter.Offset = 0
+	}
+	return filter
 }
 
 func isValidLinkType(linkType core.LinkType) bool {
@@ -963,6 +1291,26 @@ func sortObjects(objects []core.Object, sortBy string, descending bool) {
 func sortTasks(tasks []core.Task, sortBy string, descending bool) {
 	sort.SliceStable(tasks, func(i, j int) bool {
 		comparison := compareObjects(tasks[i].Object, tasks[j].Object, sortBy)
+		if descending {
+			return comparison > 0
+		}
+		return comparison < 0
+	})
+}
+
+func sortTestcases(testcases []core.Testcase, sortBy string, descending bool) {
+	sort.SliceStable(testcases, func(i, j int) bool {
+		comparison := compareObjects(testcases[i].Object, testcases[j].Object, sortBy)
+		if descending {
+			return comparison > 0
+		}
+		return comparison < 0
+	})
+}
+
+func sortTestsuites(suites []core.Testsuite, sortBy string, descending bool) {
+	sort.SliceStable(suites, func(i, j int) bool {
+		comparison := compareObjects(suites[i].Object, suites[j].Object, sortBy)
 		if descending {
 			return comparison > 0
 		}

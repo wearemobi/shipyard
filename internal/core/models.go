@@ -3,11 +3,16 @@ package core
 type ObjectType string
 
 const (
-	TypeProject ObjectType = "project"
-	TypeIssue   ObjectType = "issue"
-	TypeSpec    ObjectType = "spec"
-	TypeTask    ObjectType = "task"
-	TypeSprint  ObjectType = "sprint"
+	TypeProject   ObjectType = "project"
+	TypeIssue     ObjectType = "issue"
+	TypeSpec      ObjectType = "spec"
+	TypeTask      ObjectType = "task"
+	TypeSprint    ObjectType = "sprint"
+	TypeTestcase  ObjectType = "testcase"
+	TypeTestsuite ObjectType = "testsuite"
+	// TypeTestrun is an execution record, not an Object: it only uses the
+	// sequence table to generate readable TESTRUN-NNN keys.
+	TypeTestrun ObjectType = "testrun"
 )
 
 type IssueType string
@@ -42,6 +47,33 @@ const (
 	LinkBlocks     LinkType = "blocks"
 	LinkDuplicates LinkType = "duplicates"
 	LinkSupersedes LinkType = "supersedes"
+)
+
+// TestcaseMode describes how a testcase is executed.
+type TestcaseMode string
+
+const (
+	TestcaseAutomated TestcaseMode = "automated"
+	TestcaseManual    TestcaseMode = "manual"
+)
+
+// TestrunStatus is the lifecycle state of a testrun.
+type TestrunStatus string
+
+const (
+	TestrunRunning TestrunStatus = "running"
+	TestrunPassed  TestrunStatus = "passed"
+	TestrunFailed  TestrunStatus = "failed"
+	TestrunAborted TestrunStatus = "aborted"
+)
+
+// TestResultStatus is the outcome recorded for a single testcase in a run.
+type TestResultStatus string
+
+const (
+	TestResultPass TestResultStatus = "pass"
+	TestResultFail TestResultStatus = "fail"
+	TestResultSkip TestResultStatus = "skip"
 )
 
 type Object struct {
@@ -84,6 +116,66 @@ type Sprint struct {
 	Acceptance *string `json:"acceptance,omitempty"`
 	StartsAt   *string `json:"starts_at,omitempty"`
 	EndsAt     *string `json:"ends_at,omitempty"`
+}
+
+type Testcase struct {
+	Object
+	Mode TestcaseMode `json:"mode"`
+}
+
+type Testsuite struct {
+	Object
+}
+
+// TestsuiteDetail includes the ordered testcases currently attached to a suite.
+type TestsuiteDetail struct {
+	Item    Testsuite  `json:"item"`
+	Content *Content   `json:"content,omitempty"`
+	Links   []Link     `json:"links,omitempty"`
+	Cases   []Testcase `json:"cases"`
+}
+
+// Testrun is an execution record (non-Object) identified by a readable key.
+type Testrun struct {
+	ID          string        `json:"id"`
+	Key         string        `json:"key"`
+	Title       string        `json:"title"`
+	SuiteOID    *string       `json:"suite_oid,omitempty"`
+	SprintOID   *string       `json:"sprint_oid,omitempty"`
+	Release     *string       `json:"release,omitempty"`
+	CommitSHA   *string       `json:"commit_sha,omitempty"`
+	Status      TestrunStatus `json:"status"`
+	Executor    string        `json:"executor"`
+	Verdict     *string       `json:"verdict,omitempty"`
+	Notes       *string       `json:"notes,omitempty"`
+	CreatedAt   string        `json:"created_at"`
+	CompletedAt *string       `json:"completed_at,omitempty"`
+}
+
+type TestrunResult struct {
+	ID        string           `json:"id"`
+	RunID     string           `json:"run_id"`
+	CaseOID   string           `json:"case_oid"`
+	CaseKey   string           `json:"case_key,omitempty"`
+	CaseTitle string           `json:"case_title,omitempty"`
+	Status    TestResultStatus `json:"status"`
+	Notes     *string          `json:"notes,omitempty"`
+	CreatedAt string           `json:"created_at"`
+}
+
+// TestrunDetail includes the run and its per-case results.
+type TestrunDetail struct {
+	Item    Testrun         `json:"item"`
+	Results []TestrunResult `json:"results"`
+}
+
+type TestrunFilter struct {
+	SprintOID *string
+	SuiteOID  *string
+	Release   *string
+	Status    *TestrunStatus
+	Limit     int
+	Offset    int
 }
 
 type Content struct {

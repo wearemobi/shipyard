@@ -155,6 +155,11 @@ func (rt *runtime) openWorkspace(cmd *cobra.Command, ws *core.Workspace) error {
 	}
 	rt.store = store
 
+	// Upgrade existing workspaces transparently before any command reads data.
+	if err := store.Migrate(cmd.Context()); err != nil {
+		return fmt.Errorf("migrate workspace database: %w", err)
+	}
+
 	user := core.ResolveUser(rt.user, ws)
 	if strings.TrimSpace(user) == "" {
 		return fmt.Errorf("resolve acting user: pass --user or set SY_USER: %w", core.ErrInvalidInput)

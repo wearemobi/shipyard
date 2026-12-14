@@ -136,27 +136,30 @@ func TestMigrateAndPragmas(t *testing.T) {
 	if err := store.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&schemaVersion); err != nil {
 		t.Fatalf("PRAGMA user_version error = %v", err)
 	}
-	if schemaVersion != 1 {
-		t.Errorf("user_version = %d, want 1", schemaVersion)
+	if schemaVersion != 2 {
+		t.Errorf("user_version = %d, want 2", schemaVersion)
 	}
 
 	var statusCount int
 	if err := store.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM type_statuses").Scan(&statusCount); err != nil {
 		t.Fatalf("count type_statuses error = %v", err)
 	}
-	if statusCount != 21 {
-		t.Errorf("type_statuses count = %d, want 21", statusCount)
+	if statusCount != 27 {
+		t.Errorf("type_statuses count = %d, want 27", statusCount)
 	}
 
 	var sequenceCount int
 	if err := store.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sequences").Scan(&sequenceCount); err != nil {
 		t.Fatalf("count sequences error = %v", err)
 	}
-	if sequenceCount != 5 {
-		t.Errorf("sequences count = %d, want 5", sequenceCount)
+	if sequenceCount != 8 {
+		t.Errorf("sequences count = %d, want 8", sequenceCount)
 	}
 
-	for _, objectType := range []core.ObjectType{core.TypeProject, core.TypeIssue, core.TypeSpec, core.TypeTask, core.TypeSprint} {
+	for _, objectType := range []core.ObjectType{
+		core.TypeProject, core.TypeIssue, core.TypeSpec, core.TypeTask, core.TypeSprint,
+		core.TypeTestcase, core.TypeTestsuite, core.TypeTestrun,
+	} {
 		var nextValue int
 		err := store.db.QueryRowContext(ctx, "SELECT next_val FROM sequences WHERE type = ?", string(objectType)).Scan(&nextValue)
 		if err != nil {
@@ -723,6 +726,347 @@ func TestListValidStatuses(t *testing.T) {
 	if strings.Join(issueStatuses, ",") != strings.Join(wantIssue, ",") {
 		t.Fatalf("issue statuses = %v, want %v", issueStatuses, wantIssue)
 	}
+}
+
+func TestIncrementalMigrationFromV1(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	dbPath := filepath.Join(t.TempDir(), "shipyard.db")
+	store, err := Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Errorf("Close() error = %v", err)
+		}
+	})
+
+	// Simulate a workspace created by v0.2: only 0001_init.sql applied.
+	schema, err := migrationFS.ReadFile("migrations/0001_init.sql")
+	if err != nil {
+		t.Fatalf("ReadFile(0001_init.sql) error = %v", err)
+	}
+	if _, err := store.db.ExecContext(ctx, string(schema)); err != nil {
+		t.Fatalf("apply v1 schema error = %v", err)
+	}
+	if _, err := store.db.ExecContext(ctx, "PRAGMA user_version = 1"); err != nil {
+		t.Fatalf("set user_version error = %v", err)
+	}
+
+	seedUser(t, store, "alice")
+	insertObject(t, store, testObject("obj-v1", "TASK-001", core.TypeTask, "Legacy task", "alice", "open", testTimestamp))
+
+	var qaTables int
+	err = store.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'testcases'").Scan(&qaTables)
+	if err != nil {
+		t.Fatalf("inspect v1 schema error = %v", err)
+	}
+	if qaTables != 0 {
+		t.Fatalf("testcases table exists before migration, want v1 schema only")
+	}
+
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatalf("Migrate() error = %v", err)
+	}
+
+	var version int
+	if err := store.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatalf("PRAGMA user_version error = %v", err)
+	}
+	if version != 2 {
+		t.Fatalf("user_version = %d, want 2", version)
+	}
+
+	legacy, err := store.GetObjectByKey(ctx, "TASK-001")
+	if err != nil {
+		t.Fatalf("GetObjectByKey(legacy) error = %v", err)
+	}
+	if legacy.Title != "Legacy task" {
+		t.Fatalf("legacy title = %q, want %q", legacy.Title, "Legacy task")
+	}
+
+	var testrunSequence int
+	if err := store.db.QueryRowContext(ctx, "SELECT next_val FROM sequences WHERE type = 'testrun'").Scan(&testrunSequence); err != nil {
+		t.Fatalf("testrun sequence error = %v", err)
+	}
+	if testrunSequence != 1 {
+		t.Fatalf("testrun sequence = %d, want 1", testrunSequence)
+	}
+
+	// Re-running is a no-op.
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatalf("second Migrate() error = %v", err)
+	}
+}
+
+func insertTestcase(t *testing.T, store *Store, testcase core.Testcase) {
+	t.Helper()
+
+	err := store.Write(t.Context(), func(tx core.Transaction) error {
+		if err := tx.InsertObject(t.Context(), testcase.Object); err != nil {
+			return err
+		}
+		return tx.InsertTestcase(t.Context(), testcase)
+	})
+	if err != nil {
+		t.Fatalf("insert testcase %q error = %v", testcase.Key, err)
+	}
+}
+
+func TestTestcaseAndTestsuiteStore(t *testing.T) {
+	t.Parallel()
+
+	store := openTestStore(t)
+	seedUser(t, store, "alice")
+	ctx := t.Context()
+
+	cases := []core.Testcase{
+		{Object: testObject("obj-case-1", "TESTCASE-001", core.TypeTestcase, "Login works", "alice", "draft", "2026-03-01T00:00:00Z"), Mode: core.TestcaseManual},
+		{Object: testObject("obj-case-2", "TESTCASE-002", core.TypeTestcase, "Logout works", "alice", "draft", "2026-03-02T00:00:00Z"), Mode: core.TestcaseAutomated},
+		{Object: testObject("obj-case-3", "TESTCASE-003", core.TypeTestcase, "Password reset", "alice", "draft", "2026-03-03T00:00:00Z"), Mode: core.TestcaseManual},
+	}
+	for _, testcase := range cases {
+		insertTestcase(t, store, testcase)
+	}
+
+	loaded, err := store.GetTestcaseByKey(ctx, "TESTCASE-002")
+	if err != nil {
+		t.Fatalf("GetTestcaseByKey() error = %v", err)
+	}
+	if loaded.Mode != core.TestcaseAutomated || loaded.Title != "Logout works" {
+		t.Fatalf("testcase = %+v, want automated Logout works", loaded)
+	}
+	if _, err := store.GetTestcaseByKey(ctx, "TESTCASE-999"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("missing testcase error = %v, want ErrNotFound", err)
+	}
+
+	page, err := store.ListTestcases(ctx, core.ListFilter{SortBy: "key"})
+	if err != nil {
+		t.Fatalf("ListTestcases() error = %v", err)
+	}
+	if page.Total != 3 || page.Items[0].Key != "TESTCASE-001" || page.Items[2].Key != "TESTCASE-003" {
+		t.Fatalf("testcases page = %+v, want three ordered cases", page.Items)
+	}
+
+	suite := core.Testsuite{Object: testObject("obj-suite-1", "TESTSUITE-001", core.TypeTestsuite, "Auth suite", "alice", "draft", "2026-03-04T00:00:00Z")}
+	err = store.Write(ctx, func(tx core.Transaction) error {
+		if err := tx.InsertObject(ctx, suite.Object); err != nil {
+			return err
+		}
+		return tx.InsertTestsuite(ctx, suite)
+	})
+	if err != nil {
+		t.Fatalf("insert testsuite error = %v", err)
+	}
+
+	loadedSuite, err := store.GetTestsuiteByKey(ctx, "TESTSUITE-001")
+	if err != nil {
+		t.Fatalf("GetTestsuiteByKey() error = %v", err)
+	}
+	if loadedSuite.Title != "Auth suite" {
+		t.Fatalf("testsuite title = %q, want Auth suite", loadedSuite.Title)
+	}
+
+	// Order is insertion order, not key order.
+	err = store.Write(ctx, func(tx core.Transaction) error {
+		if err := tx.AddSuiteCase(ctx, "obj-suite-1", "obj-case-2"); err != nil {
+			return err
+		}
+		return tx.AddSuiteCase(ctx, "obj-suite-1", "obj-case-1")
+	})
+	if err != nil {
+		t.Fatalf("AddSuiteCase() error = %v", err)
+	}
+
+	suiteCases, err := store.ListSuiteCases(ctx, "obj-suite-1")
+	if err != nil {
+		t.Fatalf("ListSuiteCases() error = %v", err)
+	}
+	if len(suiteCases) != 2 || suiteCases[0].Key != "TESTCASE-002" || suiteCases[1].Key != "TESTCASE-001" {
+		t.Fatalf("suite cases = %+v, want TESTCASE-002 then TESTCASE-001", suiteCases)
+	}
+
+	err = store.Write(ctx, func(tx core.Transaction) error {
+		return tx.AddSuiteCase(ctx, "obj-suite-1", "obj-case-2")
+	})
+	if !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("duplicate AddSuiteCase() error = %v, want ErrConflict", err)
+	}
+
+	err = store.Write(ctx, func(tx core.Transaction) error {
+		return tx.RemoveSuiteCase(ctx, "obj-suite-1", "obj-case-2")
+	})
+	if err != nil {
+		t.Fatalf("RemoveSuiteCase() error = %v", err)
+	}
+
+	suiteCases, err = store.ListSuiteCases(ctx, "obj-suite-1")
+	if err != nil {
+		t.Fatalf("ListSuiteCases() after remove error = %v", err)
+	}
+	if len(suiteCases) != 1 || suiteCases[0].Key != "TESTCASE-001" {
+		t.Fatalf("suite cases after remove = %+v, want TESTCASE-001", suiteCases)
+	}
+
+	err = store.Write(ctx, func(tx core.Transaction) error {
+		return tx.RemoveSuiteCase(ctx, "obj-suite-1", "obj-case-2")
+	})
+	if !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("second RemoveSuiteCase() error = %v, want ErrNotFound", err)
+	}
+
+	suites, err := store.ListTestsuites(ctx, core.ListFilter{SortBy: "key"})
+	if err != nil {
+		t.Fatalf("ListTestsuites() error = %v", err)
+	}
+	if suites.Total != 1 || suites.Items[0].Key != "TESTSUITE-001" {
+		t.Fatalf("testsuites page = %+v, want TESTSUITE-001", suites.Items)
+	}
+}
+
+func TestTestrunStore(t *testing.T) {
+	t.Parallel()
+
+	store := openTestStore(t)
+	seedUser(t, store, "alice")
+	ctx := t.Context()
+
+	insertTestcase(t, store, core.Testcase{
+		Object: testObject("obj-case-1", "TESTCASE-001", core.TypeTestcase, "Login works", "alice", "draft", testTimestamp),
+		Mode:   core.TestcaseManual,
+	})
+	insertTestcase(t, store, core.Testcase{
+		Object: testObject("obj-case-2", "TESTCASE-002", core.TypeTestcase, "Logout works", "alice", "draft", testTimestamp),
+		Mode:   core.TestcaseAutomated,
+	})
+
+	suiteOID := "obj-suite-1"
+	suite := core.Testsuite{Object: testObject(suiteOID, "TESTSUITE-001", core.TypeTestsuite, "Auth suite", "alice", "draft", testTimestamp)}
+	err := store.Write(ctx, func(tx core.Transaction) error {
+		if err := tx.InsertObject(ctx, suite.Object); err != nil {
+			return err
+		}
+		return tx.InsertTestsuite(ctx, suite)
+	})
+	if err != nil {
+		t.Fatalf("insert testsuite error = %v", err)
+	}
+
+	run := core.Testrun{
+		ID:        "run-1",
+		Key:       "TESTRUN-001",
+		Title:     "Nightly auth run",
+		SuiteOID:  &suiteOID,
+		Release:   ptrString("v0.3.0"),
+		Status:    core.TestrunRunning,
+		Executor:  "alice",
+		CreatedAt: testTimestamp,
+	}
+	err = store.Write(ctx, func(tx core.Transaction) error {
+		return tx.InsertTestrun(ctx, run)
+	})
+	if err != nil {
+		t.Fatalf("InsertTestrun() error = %v", err)
+	}
+
+	loadedRun, err := store.GetTestrunByKey(ctx, "TESTRUN-001")
+	if err != nil {
+		t.Fatalf("GetTestrunByKey() error = %v", err)
+	}
+	if loadedRun.Status != core.TestrunRunning || loadedRun.SuiteOID == nil || *loadedRun.SuiteOID != suiteOID {
+		t.Fatalf("testrun = %+v, want running linked to suite", loadedRun)
+	}
+
+	for _, result := range []core.TestrunResult{
+		{ID: "res-1", RunID: "run-1", CaseOID: "obj-case-1", Status: core.TestResultPass, CreatedAt: testTimestamp},
+		{ID: "res-2", RunID: "run-1", CaseOID: "obj-case-2", Status: core.TestResultSkip, CreatedAt: testTimestamp},
+	} {
+		err := store.Write(ctx, func(tx core.Transaction) error {
+			return tx.UpsertTestrunResult(ctx, result)
+		})
+		if err != nil {
+			t.Fatalf("UpsertTestrunResult(%q) error = %v", result.CaseOID, err)
+		}
+	}
+
+	// Re-recording the same case updates the existing row instead of adding one.
+	err = store.Write(ctx, func(tx core.Transaction) error {
+		return tx.UpsertTestrunResult(ctx, core.TestrunResult{
+			ID:        "res-3",
+			RunID:     "run-1",
+			CaseOID:   "obj-case-1",
+			Status:    core.TestResultFail,
+			Notes:     ptrString("regression"),
+			CreatedAt: testTimestamp,
+		})
+	})
+	if err != nil {
+		t.Fatalf("UpsertTestrunResult(update) error = %v", err)
+	}
+
+	results, err := store.ListTestrunResults(ctx, "run-1")
+	if err != nil {
+		t.Fatalf("ListTestrunResults() error = %v", err)
+	}
+	if len(results) != 2 {
+		t.Fatalf("len(results) = %d, want 2", len(results))
+	}
+	if results[0].CaseKey != "TESTCASE-001" || results[0].CaseTitle != "Login works" || results[0].Status != core.TestResultFail {
+		t.Fatalf("first result = %+v, want joined TESTCASE-001 fail", results[0])
+	}
+
+	running := core.TestrunRunning
+	page, err := store.ListTestruns(ctx, core.TestrunFilter{Status: &running})
+	if err != nil {
+		t.Fatalf("ListTestruns(running) error = %v", err)
+	}
+	if page.Total != 1 || page.Items[0].Key != "TESTRUN-001" {
+		t.Fatalf("running testruns = %+v, want TESTRUN-001", page.Items)
+	}
+
+	passed := core.TestrunPassed
+	empty, err := store.ListTestruns(ctx, core.TestrunFilter{Status: &passed})
+	if err != nil {
+		t.Fatalf("ListTestruns(passed) error = %v", err)
+	}
+	if empty.Total != 0 {
+		t.Fatalf("passed testruns = %d, want 0", empty.Total)
+	}
+
+	release := "v0.3.0"
+	byRelease, err := store.ListTestruns(ctx, core.TestrunFilter{Release: &release})
+	if err != nil {
+		t.Fatalf("ListTestruns(release) error = %v", err)
+	}
+	if byRelease.Total != 1 {
+		t.Fatalf("testruns by release = %d, want 1", byRelease.Total)
+	}
+
+	completedAt := "2026-04-01T00:00:00Z"
+	verdict := "1 passed, 1 failed, 0 skipped"
+	loadedRun.Status = core.TestrunFailed
+	loadedRun.CompletedAt = &completedAt
+	loadedRun.Verdict = &verdict
+	err = store.Write(ctx, func(tx core.Transaction) error {
+		return tx.UpdateTestrun(ctx, *loadedRun)
+	})
+	if err != nil {
+		t.Fatalf("UpdateTestrun() error = %v", err)
+	}
+
+	finalRun, err := store.GetTestrunByKey(ctx, "TESTRUN-001")
+	if err != nil {
+		t.Fatalf("GetTestrunByKey(final) error = %v", err)
+	}
+	if finalRun.Status != core.TestrunFailed || finalRun.CompletedAt == nil {
+		t.Fatalf("final run = %+v, want failed with completed_at", finalRun)
+	}
+}
+
+func ptrString(value string) *string {
+	return &value
 }
 
 func TestBackupCreatesConsistentCopy(t *testing.T) {

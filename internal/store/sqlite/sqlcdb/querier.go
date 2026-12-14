@@ -9,6 +9,7 @@ import (
 )
 
 type Querier interface {
+	AddSuiteCase(ctx context.Context, arg AddSuiteCaseParams) error
 	BumpSequence(ctx context.Context, objectType string) (int64, error)
 	ClaimTask(ctx context.Context, arg ClaimTaskParams) (int64, error)
 	DeleteLink(ctx context.Context, arg DeleteLinkParams) (int64, error)
@@ -16,12 +17,16 @@ type Querier interface {
 	GetContentByVersion(ctx context.Context, arg GetContentByVersionParams) (Content, error)
 	GetIssueByKey(ctx context.Context, key string) (GetIssueByKeyRow, error)
 	GetLatestContent(ctx context.Context, oid string) (Content, error)
+	GetNextSuiteCasePosition(ctx context.Context, suiteOid string) (int64, error)
 	GetObjectByID(ctx context.Context, id string) (Object, error)
 	GetObjectByKey(ctx context.Context, key string) (Object, error)
 	GetProjectByKey(ctx context.Context, key string) (GetProjectByKeyRow, error)
 	GetProjectBySlug(ctx context.Context, slug string) (GetProjectBySlugRow, error)
 	GetSprintByKey(ctx context.Context, key string) (GetSprintByKeyRow, error)
 	GetTaskByKey(ctx context.Context, key string) (GetTaskByKeyRow, error)
+	GetTestcaseByKey(ctx context.Context, key string) (GetTestcaseByKeyRow, error)
+	GetTestrunByKey(ctx context.Context, key string) (Testrun, error)
+	GetTestsuiteByKey(ctx context.Context, key string) (Object, error)
 	InsertActivity(ctx context.Context, arg InsertActivityParams) error
 	InsertContent(ctx context.Context, arg InsertContentParams) error
 	InsertIssue(ctx context.Context, arg InsertIssueParams) error
@@ -30,6 +35,9 @@ type Querier interface {
 	InsertProject(ctx context.Context, arg InsertProjectParams) error
 	InsertSprint(ctx context.Context, arg InsertSprintParams) error
 	InsertTask(ctx context.Context, arg InsertTaskParams) error
+	InsertTestcase(ctx context.Context, arg InsertTestcaseParams) error
+	InsertTestrun(ctx context.Context, arg InsertTestrunParams) error
+	InsertTestsuite(ctx context.Context, oid string) error
 	IsValidStatus(ctx context.Context, arg IsValidStatusParams) (int64, error)
 	ListActiveBlockers(ctx context.Context, dstOid string) ([]string, error)
 	ListActivity(ctx context.Context, arg ListActivityParams) ([]ListActivityRow, error)
@@ -37,15 +45,24 @@ type Querier interface {
 	ListObjects(ctx context.Context, arg ListObjectsParams) ([]Object, error)
 	ListProjects(ctx context.Context) ([]ListProjectsRow, error)
 	ListSprints(ctx context.Context) ([]ListSprintsRow, error)
+	ListSuiteCases(ctx context.Context, suiteOid string) ([]ListSuiteCasesRow, error)
 	ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTasksRow, error)
+	ListTestcases(ctx context.Context, arg ListTestcasesParams) ([]ListTestcasesRow, error)
+	ListTestrunResults(ctx context.Context, runID string) ([]ListTestrunResultsRow, error)
+	ListTestruns(ctx context.Context, arg ListTestrunsParams) ([]Testrun, error)
+	ListTestsuites(ctx context.Context, arg ListTestsuitesParams) ([]Object, error)
 	ListValidStatuses(ctx context.Context, type_ string) ([]string, error)
 	ReleaseTask(ctx context.Context, arg ReleaseTaskParams) (int64, error)
+	RemoveSuiteCase(ctx context.Context, arg RemoveSuiteCaseParams) (int64, error)
 	SearchObjects(ctx context.Context, arg SearchObjectsParams) ([]Object, error)
 	UpdateIssue(ctx context.Context, arg UpdateIssueParams) (int64, error)
 	UpdateObject(ctx context.Context, arg UpdateObjectParams) (int64, error)
 	UpdateProject(ctx context.Context, arg UpdateProjectParams) (int64, error)
 	UpdateSprint(ctx context.Context, arg UpdateSprintParams) (int64, error)
 	UpdateTask(ctx context.Context, arg UpdateTaskParams) (int64, error)
+	UpdateTestcase(ctx context.Context, arg UpdateTestcaseParams) (int64, error)
+	UpdateTestrun(ctx context.Context, arg UpdateTestrunParams) (int64, error)
+	UpsertTestrunResult(ctx context.Context, arg UpsertTestrunResultParams) error
 }
 
 var _ Querier = (*Queries)(nil)
