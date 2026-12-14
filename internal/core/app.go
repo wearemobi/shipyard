@@ -364,6 +364,14 @@ func keyPrefix(objectType ObjectType) (string, bool) {
 		return "TESTCASE", true
 	case TypeTestsuite:
 		return "TESTSUITE", true
+	case TypeWiki:
+		return "WIKI", true
+	case TypeSkill:
+		return "SKILL", true
+	case TypeProfile:
+		return "PROFILE", true
+	case TypeMemory:
+		return "MEMORY", true
 	case TypeTestrun:
 		return "TESTRUN", true
 	default:
@@ -387,6 +395,14 @@ func defaultStatus(objectType ObjectType) string {
 		return "draft"
 	case TypeTestsuite:
 		return "draft"
+	case TypeWiki:
+		return "draft"
+	case TypeSkill:
+		return "draft"
+	case TypeProfile:
+		return "draft"
+	case TypeMemory:
+		return "active"
 	case TypeTestrun:
 		return "running"
 	default:

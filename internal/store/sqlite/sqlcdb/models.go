@@ -44,6 +44,12 @@ type Link struct {
 	CreatedAt string
 }
 
+type Memory struct {
+	Oid   string
+	Type  string
+	Scope string
+}
+
 type Object struct {
 	ID         string
 	Type       string
@@ -61,6 +67,19 @@ type Object struct {
 	UpdatedAt  string
 }
 
+type Profile struct {
+	Oid  string
+	Type string
+	Slug string
+	Role sql.NullString
+}
+
+type ProfileSkill struct {
+	ProfileOid string
+	SkillOid   string
+	Position   int64
+}
+
 type Project struct {
 	Oid     string
 	Type    string
@@ -71,6 +90,12 @@ type Project struct {
 type Sequence struct {
 	Type    string
 	NextVal int64
+}
+
+type Skill struct {
+	Oid  string
+	Type string
+	Slug string
 }
 
 type Sprint struct {
@@ -140,4 +165,10 @@ type User struct {
 	Handle      string
 	DisplayName sql.NullString
 	CreatedAt   string
+}
+
+type Wiki struct {
+	Oid  string
+	Type string
+	Slug string
 }

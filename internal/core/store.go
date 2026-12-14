@@ -31,6 +31,17 @@ type Reader interface {
 	GetTestrunByKey(ctx context.Context, key string) (*Testrun, error)
 	ListTestruns(ctx context.Context, filter TestrunFilter) (Page[Testrun], error)
 	ListTestrunResults(ctx context.Context, runID string) ([]TestrunResult, error)
+
+	// Knowledge reads.
+	GetWikiByKeyOrSlug(ctx context.Context, ref string) (*Wiki, error)
+	ListWikis(ctx context.Context, filter ListFilter) (Page[Wiki], error)
+	GetSkillByKeyOrSlug(ctx context.Context, ref string) (*Skill, error)
+	ListSkills(ctx context.Context, filter ListFilter) (Page[Skill], error)
+	GetProfileByKeyOrSlug(ctx context.Context, ref string) (*Profile, error)
+	ListProfiles(ctx context.Context, filter ListFilter) (Page[Profile], error)
+	ListProfileSkills(ctx context.Context, profileOID string) ([]Skill, error)
+	GetMemoryByKey(ctx context.Context, key string) (*Memory, error)
+	ListMemories(ctx context.Context, filter ListFilter) (Page[Memory], error)
 }
 
 // ObjectWriter gestiona la tabla base objects y las secuencias de keys.
@@ -107,6 +118,30 @@ type TestrunWriter interface {
 	UpsertTestrunResult(ctx context.Context, r TestrunResult) error
 }
 
+// WikiWriter persiste atributos tipados de Wiki.
+type WikiWriter interface {
+	InsertWiki(ctx context.Context, w Wiki) error
+}
+
+// SkillWriter persiste atributos tipados de Skill.
+type SkillWriter interface {
+	InsertSkill(ctx context.Context, s Skill) error
+}
+
+// ProfileWriter persiste atributos tipados de Profile y su bundle de skills.
+type ProfileWriter interface {
+	InsertProfile(ctx context.Context, p Profile) error
+	UpdateProfile(ctx context.Context, p Profile) error
+	AddProfileSkill(ctx context.Context, profileOID string, skillOID string) error
+	RemoveProfileSkill(ctx context.Context, profileOID string, skillOID string) error
+}
+
+// MemoryWriter persiste atributos tipados de Memory.
+type MemoryWriter interface {
+	InsertMemory(ctx context.Context, m Memory) error
+	UpdateMemory(ctx context.Context, m Memory) error
+}
+
 // Writer agrupa los repositorios CRUD mutantes.
 type Writer interface {
 	ObjectWriter
@@ -117,6 +152,10 @@ type Writer interface {
 	TestcaseWriter
 	TestsuiteWriter
 	TestrunWriter
+	WikiWriter
+	SkillWriter
+	ProfileWriter
+	MemoryWriter
 	ContentWriter
 	LinkWriter
 	ActivityWriter
