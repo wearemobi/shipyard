@@ -83,6 +83,7 @@ type CreateSpecInput struct {
 	Body       *string
 	Namespace  *string
 	Release    *string
+	Assignee   *string
 	Metadata   *string
 }
 
@@ -128,6 +129,8 @@ type UpdateObjectInput struct {
 	Acceptance      *string
 	StartsAt        *string
 	EndsAt          *string
+	Scope           *string
+	Role            *string
 	Metadata        *string
 	ExpectedVersion *int
 }

@@ -28,7 +28,7 @@ func newSpecCmd(rt *runtime) *cobra.Command {
 
 func newSpecCreateCmd(rt *runtime) *cobra.Command {
 	var issue, project, title, body, bodyFile string
-	var namespace, release, metadata string
+	var namespace, release, assignee, metadata string
 
 	cmd := &cobra.Command{
 		Use:   "create",
@@ -56,6 +56,7 @@ func newSpecCreateCmd(rt *runtime) *cobra.Command {
 				Body:       content,
 				Namespace:  optionalFlag(namespace),
 				Release:    optionalFlag(release),
+				Assignee:   optionalFlag(assignee),
 				Metadata:   optionalFlag(metadata),
 			})
 			if err != nil {
@@ -77,6 +78,7 @@ func newSpecCreateCmd(rt *runtime) *cobra.Command {
 	flags.StringVar(&bodyFile, "body-file", "", "read markdown body from file")
 	flags.StringVar(&namespace, "namespace", "", "namespace")
 	flags.StringVar(&release, "release", "", "release")
+	flags.StringVar(&assignee, "assignee", "", "assignee handle")
 	flags.StringVar(&metadata, "metadata", "", "free-form metadata")
 	cmd.MarkFlagsMutuallyExclusive("body", "body-file")
 	return cmd
@@ -180,7 +182,7 @@ func newSpecShowCmd(rt *runtime) *cobra.Command {
 }
 
 func newSpecUpdateCmd(rt *runtime) *cobra.Command {
-	var status, title, body, bodyFile, release, metadata string
+	var status, title, body, bodyFile, release, assignee, metadata string
 	var expectedVersion int
 
 	cmd := &cobra.Command{
@@ -216,6 +218,9 @@ func newSpecUpdateCmd(rt *runtime) *cobra.Command {
 			if flags.Changed("release") {
 				input.Release = &release
 			}
+			if flags.Changed("assignee") {
+				input.Assignee = &assignee
+			}
 			if flags.Changed("metadata") {
 				input.Metadata = &metadata
 			}
@@ -244,6 +249,7 @@ func newSpecUpdateCmd(rt *runtime) *cobra.Command {
 	flags.StringVar(&body, "body", "", "markdown body ('-' reads stdin)")
 	flags.StringVar(&bodyFile, "body-file", "", "read markdown body from file")
 	flags.StringVar(&release, "release", "", "release")
+	flags.StringVar(&assignee, "assignee", "", "assignee handle")
 	flags.StringVar(&metadata, "metadata", "", "free-form metadata")
 	flags.IntVar(&expectedVersion, "if-version", 0, "only update when the current version matches")
 	cmd.MarkFlagsMutuallyExclusive("body", "body-file")
@@ -266,10 +272,11 @@ func writeSpecTable(w io.Writer, specs []core.Object) error {
 			spec.Title,
 			spec.Status,
 			valueOrDash(spec.Release),
+			valueOrDash(spec.Assignee),
 			strconv.Itoa(spec.Version),
 		})
 	}
-	return writeTable(w, []string{"KEY", "TITLE", "STATUS", "RELEASE", "VERSION"}, rows)
+	return writeTable(w, []string{"KEY", "TITLE", "STATUS", "RELEASE", "ASSIGNEE", "VERSION"}, rows)
 }
 
 func writeSpec(w io.Writer, detail core.Detail[core.Object]) error {
@@ -284,6 +291,9 @@ func writeSpec(w io.Writer, detail core.Detail[core.Object]) error {
 	}
 	if spec.Release != nil {
 		pairs = append(pairs, [2]string{"RELEASE", *spec.Release})
+	}
+	if spec.Assignee != nil {
+		pairs = append(pairs, [2]string{"ASSIGNEE", *spec.Assignee})
 	}
 	if spec.Metadata != nil {
 		pairs = append(pairs, [2]string{"METADATA", *spec.Metadata})

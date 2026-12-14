@@ -167,6 +167,9 @@ func (a *App) CreateSpec(ctx context.Context, input CreateSpecInput) (*Detail[Ob
 		if err != nil {
 			return err
 		}
+		if err := ensureUserHandle(ctx, tx, input.Assignee, now); err != nil {
+			return err
+		}
 
 		parents, err := resolveParents(ctx, tx, input.IssueKey, input.ProjectRef, nil)
 		if err != nil {
@@ -179,6 +182,7 @@ func (a *App) CreateSpec(ctx context.Context, input CreateSpecInput) (*Detail[Ob
 			Status:    defaultStatus(TypeSpec),
 			Namespace: input.Namespace,
 			Release:   input.Release,
+			Assignee:  input.Assignee,
 			Metadata:  input.Metadata,
 		}, actor, now)
 		if err != nil {
@@ -816,6 +820,8 @@ type typedChanges struct {
 	issue   *Issue
 	task    *Task
 	sprint  *Sprint
+	memory  *Memory
+	profile *Profile
 }
 
 func applyOptionalChange(dst **string, src *string, field string, changes *[]fieldChange) error {
@@ -852,6 +858,12 @@ func applyTypedChanges(
 	}
 	if (input.Goal != nil || input.Acceptance != nil || input.StartsAt != nil || input.EndsAt != nil) && current.Type != TypeSprint {
 		return nil, fmt.Errorf("sprint fields do not apply to %q: %w", current.Type, ErrInvalidInput)
+	}
+	if input.Scope != nil && current.Type != TypeMemory {
+		return nil, fmt.Errorf("scope does not apply to %q: %w", current.Type, ErrInvalidInput)
+	}
+	if input.Role != nil && current.Type != TypeProfile {
+		return nil, fmt.Errorf("role does not apply to %q: %w", current.Type, ErrInvalidInput)
 	}
 
 	switch current.Type {
@@ -929,7 +941,40 @@ func applyTypedChanges(
 		sprint.Object = *updated
 		result.sprint = sprint
 
-	case TypeSpec, TypeWiki, TypeSkill, TypeProfile, TypeMemory:
+	case TypeMemory:
+		memory, err := tx.GetMemoryByKey(ctx, current.Key)
+		if err != nil {
+			return nil, fmt.Errorf("load memory %q: %w", current.Key, err)
+		}
+		if input.Scope != nil {
+			scope := strings.TrimSpace(*input.Scope)
+			if scope == "" {
+				return nil, fmt.Errorf("empty scope: %w", ErrInvalidInput)
+			}
+			if scope != memory.Scope {
+				*changes = append(*changes, fieldChange{Field: "scope", Old: optionalOf(memory.Scope), New: optionalOf(scope)})
+				memory.Scope = scope
+			}
+		}
+		memory.Object = *updated
+		result.memory = memory
+
+	case TypeProfile:
+		profile, err := tx.GetProfileByKeyOrSlug(ctx, current.Key)
+		if err != nil {
+			return nil, fmt.Errorf("load profile %q: %w", current.Key, err)
+		}
+		if input.Role != nil {
+			next := cleanOptional(input.Role)
+			if !sameOptional(profile.Role, next) {
+				*changes = append(*changes, fieldChange{Field: "role", Old: stringValue(profile.Role), New: stringValue(next)})
+				profile.Role = next
+			}
+		}
+		profile.Object = *updated
+		result.profile = profile
+
+	case TypeSpec, TypeWiki, TypeSkill:
 		// These types only expose base attributes and versioned contents through
 		// UpdateObject; type-specific fields are managed by their dedicated flows.
 
@@ -953,6 +998,14 @@ func persistTypedChanges(ctx context.Context, tx Transaction, object Object, cha
 	case TypeTask:
 		if changes.task != nil {
 			return tx.UpdateTask(ctx, *changes.task)
+		}
+	case TypeMemory:
+		if changes.memory != nil {
+			return tx.UpdateMemory(ctx, *changes.memory)
+		}
+	case TypeProfile:
+		if changes.profile != nil {
+			return tx.UpdateProfile(ctx, *changes.profile)
 		}
 	case TypeSprint:
 		if changes.sprint != nil {
