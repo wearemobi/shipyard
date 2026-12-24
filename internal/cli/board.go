@@ -43,6 +43,7 @@ func newBoardCmd(rt *runtime) *cobra.Command {
 	cmd.Flags().StringVar(&flags.Sprint, "sprint", "", "filter by sprint key")
 	cmd.Flags().StringVar(&flags.Project, "project", "", "filter by project key or slug")
 	cmd.Flags().StringVar(&flags.Assignee, "assignee", "", "filter by assignee")
+	cmd.Flags().StringVar(&flags.Tag, "tag", "", "filter by tag")
 	return cmd
 }
 
