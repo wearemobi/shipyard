@@ -117,11 +117,13 @@ SemVer; each `0.x` release is useful on its own.
 | Version | Theme | Highlights |
 | :-- | :-- | :-- |
 | **0.1** | SDD core & board | Objects, `contents` (versioned bodies, `--md`), `links`, `users` (`--user`), projects, issues, specs, tasks (`claim`/`release`), sprints, `release`, board, `sy review`, type-aware statuses, general activity log, `--json` |
-| **0.2** | Shared delegation | `sy serve` (HTTP API over SQLite), `--remote` mode |
+| **0.2** | Shared delegation | `--remote` mode over `ssh://`, `sy backup` (hot SQLite copy) |
 | **0.3** | QA & reporting | `testcase`, `testsuite`, `testrun`, generated sprint reports |
-| **0.4** | AI-native & knowledge | MCP server, `worker`, `wiki`, `skill`, `profile`, `memory`, `presets`, `transitions` |
-| **0.5** | Enrichment & scale | Postgres adapter, `goal`, `comment`, `attachments`, `tag`, auth |
-| **0.6** | Migration | Idempotent Markdown import/export and link resolution |
+| **0.4** | AI-native & knowledge | `wiki`, `skill`, `profile`, `memory`, `spec --assignee` |
+| **0.5** | Enrichment & collaboration | `tag`, `goal`, `comment` |
+| **0.6** | Migration | Idempotent Markdown import/export and link resolution; `attachments` |
 | **1.0** | Stable | Frozen CLI, API, and data contracts; docs |
+
+**Deferred on demand:** Postgres adapter and auth (shared-instance concerns), plus backlog items tracked in triage (`ISSUE-003` `sy serve`, `ISSUE-022` MCP server, `ISSUE-023` `worker`).
 
 **0.1 success:** creating, linking, and updating issues, specs, and tasks across projects and sprints—plus rendering a board and activity log—works end-to-end from a single local binary with `--json`.
