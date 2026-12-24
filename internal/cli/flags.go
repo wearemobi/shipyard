@@ -20,6 +20,7 @@ type ListFlags struct {
 	Assignee  string
 	Project   string
 	Sprint    string
+	Tag       string
 	Limit     int
 	Offset    int
 	SortBy    string
@@ -35,6 +36,7 @@ func BindListFlags(cmd *cobra.Command, f *ListFlags) {
 	flags.StringVar(&f.Assignee, "assignee", "", "filter by assignee")
 	flags.StringVar(&f.Project, "project", "", "filter by project key or slug")
 	flags.StringVar(&f.Sprint, "sprint", "", "filter by sprint key")
+	flags.StringVar(&f.Tag, "tag", "", "filter by tag")
 	flags.IntVar(&f.Limit, "limit", 0, "maximum number of items")
 	flags.IntVar(&f.Offset, "offset", 0, "number of items to skip")
 	flags.StringVar(&f.SortBy, "sort", "", "sort by created_at|updated_at|key|status|title")
@@ -48,6 +50,7 @@ func (f ListFlags) ToFilter(ctx context.Context, app *core.App) (core.ListFilter
 		Namespace: optionalFlag(f.Namespace),
 		Release:   optionalFlag(f.Release),
 		Assignee:  optionalFlag(f.Assignee),
+		Tag:       optionalFlag(f.Tag),
 		Limit:     f.Limit,
 		Offset:    f.Offset,
 		SortBy:    strings.TrimSpace(f.SortBy),

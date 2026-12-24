@@ -11,7 +11,7 @@ import (
 )
 
 func newSearchCmd(rt *runtime) *cobra.Command {
-	var objectType, namespace string
+	var objectType, namespace, tag string
 	var limit, offset int
 
 	cmd := &cobra.Command{
@@ -26,6 +26,7 @@ func newSearchCmd(rt *runtime) *cobra.Command {
 
 			filter := core.ListFilter{
 				Namespace: optionalFlag(namespace),
+				Tag:       optionalFlag(tag),
 				Limit:     limit,
 				Offset:    offset,
 			}
@@ -52,6 +53,7 @@ func newSearchCmd(rt *runtime) *cobra.Command {
 	flags := cmd.Flags()
 	flags.StringVar(&objectType, "type", "", "filter by object type (project|issue|spec|task|sprint)")
 	flags.StringVar(&namespace, "namespace", "", "filter by namespace")
+	flags.StringVar(&tag, "tag", "", "filter by tag")
 	flags.IntVar(&limit, "limit", 0, "maximum number of items")
 	flags.IntVar(&offset, "offset", 0, "number of items to skip")
 	return cmd
