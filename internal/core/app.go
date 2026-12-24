@@ -375,6 +375,8 @@ func keyPrefix(objectType ObjectType) (string, bool) {
 		return "PROFILE", true
 	case TypeMemory:
 		return "MEMORY", true
+	case TypeGoal:
+		return "GOAL", true
 	case TypeTestrun:
 		return "TESTRUN", true
 	default:
@@ -405,6 +407,8 @@ func defaultStatus(objectType ObjectType) string {
 	case TypeProfile:
 		return "draft"
 	case TypeMemory:
+		return "active"
+	case TypeGoal:
 		return "active"
 	case TypeTestrun:
 		return "running"

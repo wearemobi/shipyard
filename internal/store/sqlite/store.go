@@ -40,6 +40,7 @@ func schemaMigrations() []migration {
 		{version: 1, file: "migrations/0001_init.sql"},
 		{version: 2, file: "migrations/0002_qa.sql"},
 		{version: 3, file: "migrations/0003_knowledge.sql"},
+		{version: 4, file: "migrations/0004_enrichment.sql"},
 	}
 }
 
@@ -393,6 +394,7 @@ func (r *reader) ListObjects(ctx context.Context, filter core.ListFilter) (core.
 		Assignee:   optionalString(filter.Assignee),
 		ProjectID:  optionalString(filter.ProjectID),
 		SprintID:   optionalString(filter.SprintID),
+		Tag:        optionalString(filter.Tag),
 	})
 	if err != nil {
 		return core.Page[core.Object]{}, fmt.Errorf("list objects: %w", mapError(err))
@@ -421,6 +423,7 @@ func (r *reader) ListTasks(ctx context.Context, filter core.ListFilter, taskType
 		Assignee:   optionalString(filter.Assignee),
 		ProjectID:  optionalString(filter.ProjectID),
 		SprintID:   optionalString(filter.SprintID),
+		Tag:        optionalString(filter.Tag),
 	})
 	if err != nil {
 		return core.Page[core.Task]{}, fmt.Errorf("list tasks: %w", mapError(err))
@@ -511,6 +514,7 @@ func (r *reader) SearchObjects(ctx context.Context, query string, filter core.Li
 		Assignee:   optionalString(filter.Assignee),
 		ProjectID:  optionalString(filter.ProjectID),
 		SprintID:   optionalString(filter.SprintID),
+		Tag:        optionalString(filter.Tag),
 	})
 	if err != nil {
 		return core.Page[core.Object]{}, fmt.Errorf("search objects %q: %w", query, mapError(err))
@@ -911,6 +915,99 @@ func (r *reader) ListMemories(ctx context.Context, filter core.ListFilter) (core
 	}
 	sortMemories(memories, filter.SortBy, filter.SortDesc)
 	return paginate(memories, filter.Limit, filter.Offset), nil
+}
+
+func (r *reader) GetGoalByKey(ctx context.Context, key string) (*core.Goal, error) {
+	row, err := r.q.GetGoalByKey(ctx, key)
+	if err != nil {
+		return nil, fmt.Errorf("get goal by key %q: %w", key, mapError(err))
+	}
+	goal := core.Goal{Object: objectFromRow(row)}
+	return &goal, nil
+}
+
+func (r *reader) ListGoals(ctx context.Context, filter core.ListFilter) (core.Page[core.Goal], error) {
+	filter, err := normalizeFilter(filter)
+	if err != nil {
+		return core.Page[core.Goal]{}, err
+	}
+
+	rows, err := r.q.ListGoals(ctx, sqlcdb.ListGoalsParams{
+		Status:    optionalString(filter.Status),
+		Namespace: optionalString(filter.Namespace),
+		Release:   optionalString(filter.Release),
+		Assignee:  optionalString(filter.Assignee),
+		ProjectID: optionalString(filter.ProjectID),
+		SprintID:  optionalString(filter.SprintID),
+		Tag:       optionalString(filter.Tag),
+	})
+	if err != nil {
+		return core.Page[core.Goal]{}, fmt.Errorf("list goals: %w", mapError(err))
+	}
+
+	goals := make([]core.Goal, 0, len(rows))
+	for _, row := range rows {
+		goals = append(goals, core.Goal{Object: objectFromRow(row)})
+	}
+	sortGoals(goals, filter.SortBy, filter.SortDesc)
+	return paginate(goals, filter.Limit, filter.Offset), nil
+}
+
+func (r *reader) ListObjectTags(ctx context.Context, objectOID string) ([]core.Tag, error) {
+	rows, err := r.q.ListObjectTags(ctx, objectOID)
+	if err != nil {
+		return nil, fmt.Errorf("list tags for object %q: %w", objectOID, mapError(err))
+	}
+
+	tags := make([]core.Tag, 0, len(rows))
+	for _, row := range rows {
+		tags = append(tags, core.Tag{ID: row.ID, Name: row.Name, CreatedAt: row.CreatedAt})
+	}
+	return tags, nil
+}
+
+func (r *reader) ListTags(ctx context.Context) ([]core.TagUsage, error) {
+	rows, err := r.q.ListTags(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list tags: %w", mapError(err))
+	}
+
+	usage := make([]core.TagUsage, 0, len(rows))
+	for _, row := range rows {
+		usage = append(usage, core.TagUsage{Name: row.Name, ObjectCount: int(row.ObjectCount)})
+	}
+	return usage, nil
+}
+
+func (r *reader) GetTagByName(ctx context.Context, name string) (*core.Tag, error) {
+	row, err := r.q.GetTagByName(ctx, name)
+	if err != nil {
+		return nil, fmt.Errorf("get tag by name %q: %w", name, mapError(err))
+	}
+	tag := core.Tag{ID: row.ID, Name: row.Name, CreatedAt: row.CreatedAt}
+	return &tag, nil
+}
+
+func (r *reader) GetCommentByKey(ctx context.Context, key string) (*core.Comment, error) {
+	row, err := r.q.GetCommentByKey(ctx, key)
+	if err != nil {
+		return nil, fmt.Errorf("get comment by key %q: %w", key, mapError(err))
+	}
+	comment := commentFromFields(row.ID, row.Key, row.Oid, row.ObjectKey, row.Author, row.Body, row.CreatedAt, row.UpdatedAt)
+	return &comment, nil
+}
+
+func (r *reader) ListComments(ctx context.Context, objectOID string) ([]core.Comment, error) {
+	rows, err := r.q.ListComments(ctx, objectOID)
+	if err != nil {
+		return nil, fmt.Errorf("list comments for object %q: %w", objectOID, mapError(err))
+	}
+
+	comments := make([]core.Comment, 0, len(rows))
+	for _, row := range rows {
+		comments = append(comments, commentFromFields(row.ID, row.Key, row.Oid, row.ObjectKey, row.Author, row.Body, row.CreatedAt, row.UpdatedAt))
+	}
+	return comments, nil
 }
 
 // txStore implementa core.Transaction sobre una conexión ya abierta en BEGIN IMMEDIATE.
@@ -1345,6 +1442,100 @@ func (t *txStore) UpdateMemory(ctx context.Context, memory core.Memory) error {
 	return nil
 }
 
+func (t *txStore) InsertGoal(ctx context.Context, goal core.Goal) error {
+	if err := t.q.InsertGoal(ctx, goal.ID); err != nil {
+		return fmt.Errorf("insert goal %q: %w", goal.Key, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) InsertTag(ctx context.Context, tag core.Tag) error {
+	err := t.q.InsertTag(ctx, sqlcdb.InsertTagParams{
+		ID:        tag.ID,
+		Name:      tag.Name,
+		CreatedAt: tag.CreatedAt,
+	})
+	if err != nil {
+		return fmt.Errorf("insert tag %q: %w", tag.Name, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) AddObjectTag(ctx context.Context, oid string, tagID string, now string) error {
+	err := t.q.AddObjectTag(ctx, sqlcdb.AddObjectTagParams{
+		Oid:       oid,
+		TagID:     tagID,
+		CreatedAt: now,
+	})
+	if err != nil {
+		return fmt.Errorf("add tag %q to object %q: %w", tagID, oid, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) RemoveObjectTag(ctx context.Context, oid string, tagID string) error {
+	affected, err := t.q.RemoveObjectTag(ctx, sqlcdb.RemoveObjectTagParams{
+		Oid:   oid,
+		TagID: tagID,
+	})
+	if err != nil {
+		return fmt.Errorf("remove tag %q from object %q: %w", tagID, oid, mapError(err))
+	}
+	if affected == 0 {
+		return fmt.Errorf("remove tag %q from object %q: %w", tagID, oid, core.ErrNotFound)
+	}
+	return nil
+}
+
+func (t *txStore) DeleteTagIfUnused(ctx context.Context, tagID string) error {
+	if _, err := t.q.DeleteTagIfUnused(ctx, tagID); err != nil {
+		return fmt.Errorf("delete unused tag %q: %w", tagID, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) InsertComment(ctx context.Context, comment core.Comment) error {
+	err := t.q.InsertComment(ctx, sqlcdb.InsertCommentParams{
+		ID:        comment.ID,
+		Key:       comment.Key,
+		Oid:       comment.OID,
+		Author:    comment.Author,
+		Body:      comment.Body,
+		CreatedAt: comment.CreatedAt,
+		UpdatedAt: comment.UpdatedAt,
+	})
+	if err != nil {
+		return fmt.Errorf("insert comment %q: %w", comment.Key, mapError(err))
+	}
+	return nil
+}
+
+func (t *txStore) UpdateCommentBody(ctx context.Context, id string, body string, now string) error {
+	affected, err := t.q.UpdateCommentBody(ctx, sqlcdb.UpdateCommentBodyParams{
+		Body:      body,
+		UpdatedAt: now,
+		ID:        id,
+	})
+	if err != nil {
+		return fmt.Errorf("update comment %q: %w", id, mapError(err))
+	}
+	if affected == 0 {
+		return fmt.Errorf("update comment %q: %w", id, core.ErrNotFound)
+	}
+	return nil
+}
+
+func (t *txStore) DeleteComment(ctx context.Context, id string) error {
+	affected, err := t.q.DeleteComment(ctx, id)
+	if err != nil {
+		return fmt.Errorf("delete comment %q: %w", id, mapError(err))
+	}
+	if affected == 0 {
+		return fmt.Errorf("delete comment %q: %w", id, core.ErrNotFound)
+	}
+	return nil
+}
+
 func (t *txStore) InsertContent(ctx context.Context, content core.Content) error {
 	if !isValidContentType(content.ContentType) {
 		return fmt.Errorf("insert content %q: invalid content type %q: %w", content.ID, content.ContentType, core.ErrInvalidInput)
@@ -1488,6 +1679,28 @@ func testrunFromRow(row sqlcdb.Testrun) core.Testrun {
 		Notes:       nullStringPointer(row.Notes),
 		CreatedAt:   row.CreatedAt,
 		CompletedAt: nullStringPointer(row.CompletedAt),
+	}
+}
+
+func commentFromFields(
+	id string,
+	key string,
+	oid string,
+	objectKey string,
+	author string,
+	body string,
+	createdAt string,
+	updatedAt string,
+) core.Comment {
+	return core.Comment{
+		ID:        id,
+		Key:       key,
+		OID:       oid,
+		ObjectKey: objectKey,
+		Author:    author,
+		Body:      body,
+		CreatedAt: createdAt,
+		UpdatedAt: updatedAt,
 	}
 }
 
@@ -1661,6 +1874,16 @@ func sortProfiles(profiles []core.Profile, sortBy string, descending bool) {
 func sortMemories(memories []core.Memory, sortBy string, descending bool) {
 	sort.SliceStable(memories, func(i, j int) bool {
 		comparison := compareObjects(memories[i].Object, memories[j].Object, sortBy)
+		if descending {
+			return comparison > 0
+		}
+		return comparison < 0
+	})
+}
+
+func sortGoals(goals []core.Goal, sortBy string, descending bool) {
+	sort.SliceStable(goals, func(i, j int) bool {
+		comparison := compareObjects(goals[i].Object, goals[j].Object, sortBy)
 		if descending {
 			return comparison > 0
 		}

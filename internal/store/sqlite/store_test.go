@@ -136,30 +136,31 @@ func TestMigrateAndPragmas(t *testing.T) {
 	if err := store.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&schemaVersion); err != nil {
 		t.Fatalf("PRAGMA user_version error = %v", err)
 	}
-	if schemaVersion != 3 {
-		t.Errorf("user_version = %d, want 3", schemaVersion)
+	if schemaVersion != 4 {
+		t.Errorf("user_version = %d, want 4", schemaVersion)
 	}
 
 	var statusCount int
 	if err := store.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM type_statuses").Scan(&statusCount); err != nil {
 		t.Fatalf("count type_statuses error = %v", err)
 	}
-	if statusCount != 39 {
-		t.Errorf("type_statuses count = %d, want 39", statusCount)
+	if statusCount != 42 {
+		t.Errorf("type_statuses count = %d, want 42", statusCount)
 	}
 
 	var sequenceCount int
 	if err := store.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sequences").Scan(&sequenceCount); err != nil {
 		t.Fatalf("count sequences error = %v", err)
 	}
-	if sequenceCount != 12 {
-		t.Errorf("sequences count = %d, want 12", sequenceCount)
+	if sequenceCount != 14 {
+		t.Errorf("sequences count = %d, want 14", sequenceCount)
 	}
 
 	for _, objectType := range []core.ObjectType{
 		core.TypeProject, core.TypeIssue, core.TypeSpec, core.TypeTask, core.TypeSprint,
 		core.TypeTestcase, core.TypeTestsuite, core.TypeTestrun,
 		core.TypeWiki, core.TypeSkill, core.TypeProfile, core.TypeMemory,
+		core.TypeGoal, core.ObjectType("comment"),
 	} {
 		var nextValue int
 		err := store.db.QueryRowContext(ctx, "SELECT next_val FROM sequences WHERE type = ?", string(objectType)).Scan(&nextValue)
@@ -776,8 +777,8 @@ func TestIncrementalMigrationFromV1(t *testing.T) {
 	if err := store.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatalf("PRAGMA user_version error = %v", err)
 	}
-	if version != 3 {
-		t.Fatalf("user_version = %d, want 3", version)
+	if version != 4 {
+		t.Fatalf("user_version = %d, want 4", version)
 	}
 
 	legacy, err := store.GetObjectByKey(ctx, "TASK-001")
@@ -796,7 +797,7 @@ func TestIncrementalMigrationFromV1(t *testing.T) {
 		t.Fatalf("testrun sequence = %d, want 1", testrunSequence)
 	}
 
-	for _, table := range []string{"wikis", "skills", "profiles", "profile_skills", "memories"} {
+	for _, table := range []string{"wikis", "skills", "profiles", "profile_skills", "memories", "tags", "object_tags", "goals", "comments"} {
 		var count int
 		err := store.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", table).Scan(&count)
 		if err != nil {
@@ -807,7 +808,7 @@ func TestIncrementalMigrationFromV1(t *testing.T) {
 		}
 	}
 
-	for _, objectType := range []core.ObjectType{core.TypeWiki, core.TypeSkill, core.TypeProfile, core.TypeMemory} {
+	for _, objectType := range []core.ObjectType{core.TypeWiki, core.TypeSkill, core.TypeProfile, core.TypeMemory, core.TypeGoal, core.ObjectType("comment")} {
 		var nextValue int
 		err := store.db.QueryRowContext(ctx, "SELECT next_val FROM sequences WHERE type = ?", string(objectType)).Scan(&nextValue)
 		if err != nil {

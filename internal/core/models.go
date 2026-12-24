@@ -14,6 +14,7 @@ const (
 	TypeSkill     ObjectType = "skill"
 	TypeProfile   ObjectType = "profile"
 	TypeMemory    ObjectType = "memory"
+	TypeGoal      ObjectType = "goal"
 	// TypeTestrun is an execution record, not an Object: it only uses the
 	// sequence table to generate readable TESTRUN-NNN keys.
 	TypeTestrun ObjectType = "testrun"
@@ -161,6 +162,37 @@ type Memory struct {
 	Scope string `json:"scope"`
 }
 
+// Goal is a Work Object that groups related work across projects via links.
+type Goal struct {
+	Object
+}
+
+// Tag is a plain label attached to any Object. Tags are not Objects: they have
+// no key, status, or activity log of their own.
+type Tag struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	CreatedAt string `json:"created_at"`
+}
+
+// TagUsage is a tag together with the number of objects that carry it.
+type TagUsage struct {
+	Name        string `json:"name"`
+	ObjectCount int    `json:"object_count"`
+}
+
+// Comment is a flat, non-Object discussion record attached to an Object.
+type Comment struct {
+	ID        string `json:"id"`
+	Key       string `json:"key"`
+	OID       string `json:"oid"`
+	ObjectKey string `json:"object_key"`
+	Author    string `json:"author"`
+	Body      string `json:"body"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
+}
+
 // TestsuiteDetail includes the ordered testcases currently attached to a suite.
 type TestsuiteDetail struct {
 	Item    Testsuite  `json:"item"`
@@ -253,6 +285,7 @@ type ListFilter struct {
 	Assignee  *string
 	ProjectID *string
 	SprintID  *string
+	Tag       *string
 	Limit     int
 	Offset    int
 	SortBy    string // allowlist: created_at | updated_at | key | status | title

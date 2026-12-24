@@ -174,6 +174,11 @@ WHERE archived_at IS NULL
           AND l.dst_oid = ?7
           AND l.link_type = 'links_to'
   ))
+  AND (?8 IS NULL OR EXISTS (
+        SELECT 1 FROM object_tags ot
+        JOIN tags t ON t.id = ot.tag_id
+        WHERE ot.oid = objects.id AND t.name = ?8
+  ))
 `
 
 type ListObjectsParams struct {
@@ -184,6 +189,7 @@ type ListObjectsParams struct {
 	Assignee   interface{}
 	ProjectID  interface{}
 	SprintID   interface{}
+	Tag        interface{}
 }
 
 func (q *Queries) ListObjects(ctx context.Context, arg ListObjectsParams) ([]Object, error) {
@@ -195,6 +201,7 @@ func (q *Queries) ListObjects(ctx context.Context, arg ListObjectsParams) ([]Obj
 		arg.Assignee,
 		arg.ProjectID,
 		arg.SprintID,
+		arg.Tag,
 	)
 	if err != nil {
 		return nil, err
@@ -287,6 +294,11 @@ WHERE archived_at IS NULL
           AND l.dst_oid = ?8
           AND l.link_type = 'links_to'
   ))
+  AND (?9 IS NULL OR EXISTS (
+        SELECT 1 FROM object_tags ot
+        JOIN tags t ON t.id = ot.tag_id
+        WHERE ot.oid = objects.id AND t.name = ?9
+  ))
 `
 
 type SearchObjectsParams struct {
@@ -298,6 +310,7 @@ type SearchObjectsParams struct {
 	Assignee   interface{}
 	ProjectID  interface{}
 	SprintID   interface{}
+	Tag        interface{}
 }
 
 func (q *Queries) SearchObjects(ctx context.Context, arg SearchObjectsParams) ([]Object, error) {
@@ -310,6 +323,7 @@ func (q *Queries) SearchObjects(ctx context.Context, arg SearchObjectsParams) ([
 		arg.Assignee,
 		arg.ProjectID,
 		arg.SprintID,
+		arg.Tag,
 	)
 	if err != nil {
 		return nil, err
