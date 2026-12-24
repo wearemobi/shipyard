@@ -9,13 +9,18 @@ import (
 )
 
 type Querier interface {
+	AddObjectTag(ctx context.Context, arg AddObjectTagParams) error
 	AddProfileSkill(ctx context.Context, arg AddProfileSkillParams) error
 	AddSuiteCase(ctx context.Context, arg AddSuiteCaseParams) error
 	BumpSequence(ctx context.Context, objectType string) (int64, error)
 	ClaimTask(ctx context.Context, arg ClaimTaskParams) (int64, error)
+	DeleteComment(ctx context.Context, id string) (int64, error)
 	DeleteLink(ctx context.Context, arg DeleteLinkParams) (int64, error)
+	DeleteTagIfUnused(ctx context.Context, tagID string) (int64, error)
 	EnsureUser(ctx context.Context, arg EnsureUserParams) error
+	GetCommentByKey(ctx context.Context, key string) (GetCommentByKeyRow, error)
 	GetContentByVersion(ctx context.Context, arg GetContentByVersionParams) (Content, error)
+	GetGoalByKey(ctx context.Context, key string) (Object, error)
 	GetIssueByKey(ctx context.Context, key string) (GetIssueByKeyRow, error)
 	GetLatestContent(ctx context.Context, oid string) (Content, error)
 	GetMemoryByKey(ctx context.Context, key string) (GetMemoryByKeyRow, error)
@@ -30,6 +35,7 @@ type Querier interface {
 	GetSkillByKey(ctx context.Context, key string) (GetSkillByKeyRow, error)
 	GetSkillBySlug(ctx context.Context, slug string) (GetSkillBySlugRow, error)
 	GetSprintByKey(ctx context.Context, key string) (GetSprintByKeyRow, error)
+	GetTagByName(ctx context.Context, name string) (Tag, error)
 	GetTaskByKey(ctx context.Context, key string) (GetTaskByKeyRow, error)
 	GetTestcaseByKey(ctx context.Context, key string) (GetTestcaseByKeyRow, error)
 	GetTestrunByKey(ctx context.Context, key string) (Testrun, error)
@@ -37,7 +43,9 @@ type Querier interface {
 	GetWikiByKey(ctx context.Context, key string) (GetWikiByKeyRow, error)
 	GetWikiBySlug(ctx context.Context, slug string) (GetWikiBySlugRow, error)
 	InsertActivity(ctx context.Context, arg InsertActivityParams) error
+	InsertComment(ctx context.Context, arg InsertCommentParams) error
 	InsertContent(ctx context.Context, arg InsertContentParams) error
+	InsertGoal(ctx context.Context, oid string) error
 	InsertIssue(ctx context.Context, arg InsertIssueParams) error
 	InsertLink(ctx context.Context, arg InsertLinkParams) error
 	InsertMemory(ctx context.Context, arg InsertMemoryParams) error
@@ -46,6 +54,7 @@ type Querier interface {
 	InsertProject(ctx context.Context, arg InsertProjectParams) error
 	InsertSkill(ctx context.Context, arg InsertSkillParams) error
 	InsertSprint(ctx context.Context, arg InsertSprintParams) error
+	InsertTag(ctx context.Context, arg InsertTagParams) error
 	InsertTask(ctx context.Context, arg InsertTaskParams) error
 	InsertTestcase(ctx context.Context, arg InsertTestcaseParams) error
 	InsertTestrun(ctx context.Context, arg InsertTestrunParams) error
@@ -54,8 +63,11 @@ type Querier interface {
 	IsValidStatus(ctx context.Context, arg IsValidStatusParams) (int64, error)
 	ListActiveBlockers(ctx context.Context, dstOid string) ([]string, error)
 	ListActivity(ctx context.Context, arg ListActivityParams) ([]ListActivityRow, error)
+	ListComments(ctx context.Context, oid string) ([]ListCommentsRow, error)
+	ListGoals(ctx context.Context, arg ListGoalsParams) ([]Object, error)
 	ListLinks(ctx context.Context, oid string) ([]ListLinksRow, error)
 	ListMemories(ctx context.Context, arg ListMemoriesParams) ([]ListMemoriesRow, error)
+	ListObjectTags(ctx context.Context, oid string) ([]Tag, error)
 	ListObjects(ctx context.Context, arg ListObjectsParams) ([]Object, error)
 	ListProfileSkills(ctx context.Context, profileOid string) ([]ListProfileSkillsRow, error)
 	ListProfiles(ctx context.Context, arg ListProfilesParams) ([]ListProfilesRow, error)
@@ -63,6 +75,7 @@ type Querier interface {
 	ListSkills(ctx context.Context, arg ListSkillsParams) ([]ListSkillsRow, error)
 	ListSprints(ctx context.Context) ([]ListSprintsRow, error)
 	ListSuiteCases(ctx context.Context, suiteOid string) ([]ListSuiteCasesRow, error)
+	ListTags(ctx context.Context) ([]ListTagsRow, error)
 	ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTasksRow, error)
 	ListTestcases(ctx context.Context, arg ListTestcasesParams) ([]ListTestcasesRow, error)
 	ListTestrunResults(ctx context.Context, runID string) ([]ListTestrunResultsRow, error)
@@ -71,9 +84,11 @@ type Querier interface {
 	ListValidStatuses(ctx context.Context, type_ string) ([]string, error)
 	ListWikis(ctx context.Context, arg ListWikisParams) ([]ListWikisRow, error)
 	ReleaseTask(ctx context.Context, arg ReleaseTaskParams) (int64, error)
+	RemoveObjectTag(ctx context.Context, arg RemoveObjectTagParams) (int64, error)
 	RemoveProfileSkill(ctx context.Context, arg RemoveProfileSkillParams) (int64, error)
 	RemoveSuiteCase(ctx context.Context, arg RemoveSuiteCaseParams) (int64, error)
 	SearchObjects(ctx context.Context, arg SearchObjectsParams) ([]Object, error)
+	UpdateCommentBody(ctx context.Context, arg UpdateCommentBodyParams) (int64, error)
 	UpdateIssue(ctx context.Context, arg UpdateIssueParams) (int64, error)
 	UpdateMemory(ctx context.Context, arg UpdateMemoryParams) (int64, error)
 	UpdateObject(ctx context.Context, arg UpdateObjectParams) (int64, error)

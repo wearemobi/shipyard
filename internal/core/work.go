@@ -729,6 +729,9 @@ func (a *App) ListSprints(ctx context.Context) ([]Sprint, error) {
 
 // ListObjects lista, ordena y pagina objetos según el filtro.
 func (a *App) ListObjects(ctx context.Context, filter ListFilter) (Page[Object], error) {
+	if err := normalizeFilterTag(&filter); err != nil {
+		return Page[Object]{}, fmt.Errorf("list objects: %w", err)
+	}
 	page, err := a.store.ListObjects(ctx, filter)
 	if err != nil {
 		return Page[Object]{}, fmt.Errorf("list objects: %w", err)
@@ -743,6 +746,9 @@ func (a *App) ListTasks(ctx context.Context, filter ListFilter, taskType *TaskTy
 	}
 	objectType := TypeTask
 	filter.Type = &objectType
+	if err := normalizeFilterTag(&filter); err != nil {
+		return Page[Task]{}, fmt.Errorf("list tasks: %w", err)
+	}
 
 	page, err := a.store.ListTasks(ctx, filter, taskType)
 	if err != nil {
@@ -974,7 +980,7 @@ func applyTypedChanges(
 		profile.Object = *updated
 		result.profile = profile
 
-	case TypeSpec, TypeWiki, TypeSkill:
+	case TypeSpec, TypeWiki, TypeSkill, TypeGoal:
 		// These types only expose base attributes and versioned contents through
 		// UpdateObject; type-specific fields are managed by their dedicated flows.
 

@@ -20,6 +20,16 @@ type ActivityLog struct {
 	CreatedAt string
 }
 
+type Comment struct {
+	ID        string
+	Key       string
+	Oid       string
+	Author    string
+	Body      string
+	CreatedAt string
+	UpdatedAt string
+}
+
 type Content struct {
 	ID          string
 	Oid         string
@@ -28,6 +38,11 @@ type Content struct {
 	Body        string
 	Author      string
 	CreatedAt   string
+}
+
+type Goal struct {
+	Oid  string
+	Type string
 }
 
 type Issue struct {
@@ -65,6 +80,12 @@ type Object struct {
 	ArchivedAt sql.NullString
 	CreatedAt  string
 	UpdatedAt  string
+}
+
+type ObjectTag struct {
+	Oid       string
+	TagID     string
+	CreatedAt string
 }
 
 type Profile struct {
@@ -105,6 +126,12 @@ type Sprint struct {
 	Acceptance sql.NullString
 	StartsAt   sql.NullString
 	EndsAt     sql.NullString
+}
+
+type Tag struct {
+	ID        string
+	Name      string
+	CreatedAt string
 }
 
 type Task struct {

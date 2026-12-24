@@ -12,6 +12,9 @@ func (a *App) Board(ctx context.Context, filter ListFilter) (*BoardView, error) 
 	if filter.Limit <= 0 {
 		filter.Limit = 500
 	}
+	if err := normalizeFilterTag(&filter); err != nil {
+		return nil, fmt.Errorf("board: %w", err)
+	}
 
 	page, err := a.store.ListObjects(ctx, filter)
 	if err != nil {
@@ -89,6 +92,9 @@ func (a *App) Search(ctx context.Context, query string, filter ListFilter) (Page
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return Page[Object]{}, fmt.Errorf("search: empty query: %w", ErrInvalidInput)
+	}
+	if err := normalizeFilterTag(&filter); err != nil {
+		return Page[Object]{}, fmt.Errorf("search: %w", err)
 	}
 
 	page, err := a.store.SearchObjects(ctx, query, filter)

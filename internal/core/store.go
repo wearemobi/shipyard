@@ -42,6 +42,15 @@ type Reader interface {
 	ListProfileSkills(ctx context.Context, profileOID string) ([]Skill, error)
 	GetMemoryByKey(ctx context.Context, key string) (*Memory, error)
 	ListMemories(ctx context.Context, filter ListFilter) (Page[Memory], error)
+
+	// Enrichment reads.
+	GetGoalByKey(ctx context.Context, key string) (*Goal, error)
+	ListGoals(ctx context.Context, filter ListFilter) (Page[Goal], error)
+	ListObjectTags(ctx context.Context, objectOID string) ([]Tag, error)
+	ListTags(ctx context.Context) ([]TagUsage, error)
+	GetTagByName(ctx context.Context, name string) (*Tag, error)
+	GetCommentByKey(ctx context.Context, key string) (*Comment, error)
+	ListComments(ctx context.Context, objectOID string) ([]Comment, error)
 }
 
 // ObjectWriter gestiona la tabla base objects y las secuencias de keys.
@@ -142,6 +151,26 @@ type MemoryWriter interface {
 	UpdateMemory(ctx context.Context, m Memory) error
 }
 
+// GoalWriter persiste atributos tipados de Goal.
+type GoalWriter interface {
+	InsertGoal(ctx context.Context, g Goal) error
+}
+
+// TagWriter persiste etiquetas planas y su asociación con Objects.
+type TagWriter interface {
+	InsertTag(ctx context.Context, t Tag) error
+	AddObjectTag(ctx context.Context, oid string, tagID string, now string) error
+	RemoveObjectTag(ctx context.Context, oid string, tagID string) error
+	DeleteTagIfUnused(ctx context.Context, tagID string) error
+}
+
+// CommentWriter persiste comentarios planos adjuntos a Objects.
+type CommentWriter interface {
+	InsertComment(ctx context.Context, c Comment) error
+	UpdateCommentBody(ctx context.Context, id string, body string, now string) error
+	DeleteComment(ctx context.Context, id string) error
+}
+
 // Writer agrupa los repositorios CRUD mutantes.
 type Writer interface {
 	ObjectWriter
@@ -156,6 +185,9 @@ type Writer interface {
 	SkillWriter
 	ProfileWriter
 	MemoryWriter
+	GoalWriter
+	TagWriter
+	CommentWriter
 	ContentWriter
 	LinkWriter
 	ActivityWriter
