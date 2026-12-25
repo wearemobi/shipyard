@@ -1,7 +1,7 @@
 ---
 type: report
 sprint: "SPRINT-008"
-generated_at: "2026-12-25T20:14:17.303299831Z"
+generated_at: "2026-12-25T22:49:08.823435283Z"
 ---
 
 # ShipYard Report — SPRINT-008 v0.5.1 — QA CLI ergonomics
@@ -51,6 +51,8 @@ Totals: 1 runs, 2 passed, 0 failed, 0 skipped
 
 | TIME | KEY | ACTION | FIELD | SUMMARY |
 |---|---|---|---|---|
+| 2026-12-25T22:48:45.192297603Z | SPRINT-008 | update | status |  |
+| 2026-12-25T22:48:45.192297603Z | SPRINT-008 | update | acceptance |  |
 | 2026-12-25T20:14:14.495921336Z | ISSUE-029 | update | status |  |
 | 2026-12-25T20:14:14.488096027Z | SPEC-019 | update | status |  |
 | 2026-12-25T20:14:14.472388651Z | TASK-019 | update | status |  |
@@ -69,5 +71,4 @@ Totals: 1 runs, 2 passed, 0 failed, 0 skipped
 | 2026-12-24T23:12:39.157855861Z | ISSUE-029 | update | release |  |
 | 2026-12-24T23:12:39.149568145Z | SPEC-019 | update | status |  |
 | 2026-12-24T23:12:39.135824374Z | SPEC-019 | create |  | SPEC-019 |
-| 2026-12-23T05:05:44.527637842Z | ISSUE-029 | create |  | ISSUE-029 |
 
