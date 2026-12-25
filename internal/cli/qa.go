@@ -267,6 +267,7 @@ func newTestsuiteCmd(rt *runtime) *cobra.Command {
 		newTestsuiteCreateCmd(rt),
 		newTestsuiteListCmd(rt),
 		newTestsuiteShowCmd(rt),
+		newTestsuiteUpdateCmd(rt),
 		newTestsuiteAddCmd(rt),
 		newTestsuiteRemoveCmd(rt),
 	)
@@ -395,6 +396,67 @@ func newTestsuiteShowCmd(rt *runtime) *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&markdown, "md", false, "print the testsuite as markdown")
+	return cmd
+}
+
+func newTestsuiteUpdateCmd(rt *runtime) *cobra.Command {
+	var status, title, body, bodyFile string
+	var expectedVersion int
+
+	cmd := &cobra.Command{
+		Use:   "update <key>",
+		Short: "Update a testsuite by key",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			app, err := rt.application()
+			if err != nil {
+				return err
+			}
+
+			current, err := app.GetTestsuite(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+
+			content, err := ReadBody(body, bodyFile, cmd.InOrStdin())
+			if err != nil {
+				return err
+			}
+
+			input := core.UpdateObjectInput{Key: current.Item.Key, Body: content}
+			flags := cmd.Flags()
+			if flags.Changed("status") {
+				input.Status = &status
+			}
+			if flags.Changed("title") {
+				input.Title = &title
+			}
+			if flags.Changed("if-version") {
+				input.ExpectedVersion = &expectedVersion
+			}
+
+			if _, err := app.UpdateObject(cmd.Context(), input); err != nil {
+				return err
+			}
+
+			detail, err := app.GetTestsuite(cmd.Context(), current.Item.Key)
+			if err != nil {
+				return err
+			}
+			if rt.jsonMode {
+				return writeResponse(cmd, *detail)
+			}
+			return writeTestsuite(cmd.OutOrStdout(), *detail)
+		},
+	}
+
+	flags := cmd.Flags()
+	flags.StringVar(&status, "status", "", "testsuite status: draft|approved|archived")
+	flags.StringVar(&title, "title", "", "testsuite title")
+	flags.StringVar(&body, "body", "", "markdown body ('-' reads stdin)")
+	flags.StringVar(&bodyFile, "body-file", "", "read markdown body from file")
+	flags.IntVar(&expectedVersion, "if-version", 0, "only update when the current version matches")
+	cmd.MarkFlagsMutuallyExclusive("body", "body-file")
 	return cmd
 }
 
@@ -681,7 +743,6 @@ func newTestrunCompleteCmd(rt *runtime) *cobra.Command {
 	flags.StringVar(&notes, "notes", "", "notes (reserved)")
 	return cmd
 }
-
 
 func newQAListFilter(ctx context.Context, app *core.App, project, status string) (core.ListFilter, error) {
 	filter := core.ListFilter{
