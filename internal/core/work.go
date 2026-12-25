@@ -980,7 +980,7 @@ func applyTypedChanges(
 		profile.Object = *updated
 		result.profile = profile
 
-	case TypeSpec, TypeWiki, TypeSkill, TypeGoal:
+	case TypeSpec, TypeWiki, TypeSkill, TypeGoal, TypeTestsuite:
 		// These types only expose base attributes and versioned contents through
 		// UpdateObject; type-specific fields are managed by their dedicated flows.
 

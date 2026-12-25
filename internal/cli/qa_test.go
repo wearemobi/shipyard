@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -238,5 +240,97 @@ func TestCLIQAErrors(t *testing.T) {
 	resp = decodeResponse[any](t, stdout)
 	if resp.Error == nil || resp.Error.Code != "NOT_FOUND" {
 		t.Fatalf("expected NOT_FOUND, got %+v", resp.Error)
+	}
+}
+
+func TestCLITestsuiteUpdate(t *testing.T) {
+	initWorkspace(t)
+
+	code, stdout, stderr := runCLI(t,
+		"testsuite", "create",
+		"--title", "Smoke suite",
+		"--project", "shipyard",
+		"--release", "v0.5.1",
+		"--body", "v1 body",
+		"--json",
+	)
+	created := requireSuccess[core.Detail[core.Testsuite]](t, code, stdout, stderr)
+	if created.Item.Key != "TESTSUITE-001" || created.Item.Status != "draft" || created.Item.Version != 1 {
+		t.Fatalf("unexpected testsuite create: %+v", created.Item)
+	}
+
+	code, stdout, stderr = runCLI(t,
+		"testsuite", "update", "TESTSUITE-001",
+		"--title", "Smoke suite v2",
+		"--status", "approved",
+		"--body", "v2 body",
+		"--if-version", "1",
+		"--json",
+	)
+	updated := requireSuccess[core.TestsuiteDetail](t, code, stdout, stderr)
+	if updated.Item.Title != "Smoke suite v2" || updated.Item.Status != "approved" || updated.Item.Version != 2 {
+		t.Fatalf("unexpected testsuite update: %+v", updated.Item)
+	}
+	if updated.Content == nil || updated.Content.Version != 2 || updated.Content.Body != "v2 body" {
+		t.Fatalf("unexpected testsuite updated content: %+v", updated.Content)
+	}
+
+	bodyPath := filepath.Join(t.TempDir(), "suite-v3.md")
+	if err := os.WriteFile(bodyPath, []byte("v3 body from file"), 0o600); err != nil {
+		t.Fatalf("write suite body file: %v", err)
+	}
+	code, stdout, stderr = runCLI(t,
+		"testsuite", "update", "TESTSUITE-001",
+		"--status", "archived",
+		"--body-file", bodyPath,
+	)
+	if code != 0 {
+		t.Fatalf("human testsuite update exit %d stdout=%s stderr=%s", code, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "KEY:") || !strings.Contains(stdout, "TESTSUITE-001") || !strings.Contains(stdout, "STATUS:") || !strings.Contains(stdout, "archived") || !strings.Contains(stdout, "v3 body from file") {
+		t.Fatalf("unexpected human testsuite update output: %q", stdout)
+	}
+
+	code, stdout, stderr = runCLI(t, "testsuite", "show", "TESTSUITE-001", "--md")
+	if code != 0 || !strings.Contains(stdout, "# TESTSUITE-001: Smoke suite v2") || !strings.Contains(stdout, "v3 body from file") {
+		t.Fatalf("testsuite show --md after update failed: code=%d stdout=%q stderr=%s", code, stdout, stderr)
+	}
+
+	code, stdout, _ = runCLI(t, "testsuite", "update", "TESTSUITE-001", "--status", "bogus", "--json")
+	if code != 2 {
+		t.Fatalf("invalid testsuite status exit = %d, want 2", code)
+	}
+	if resp := decodeResponse[struct{}](t, stdout); resp.Error == nil || resp.Error.Code != "INVALID_INPUT" {
+		t.Fatalf("invalid testsuite status response = %+v", resp.Error)
+	}
+
+	code, stdout, _ = runCLI(t, "testsuite", "update", "TESTSUITE-001", "--title", "Stale", "--if-version", "1", "--json")
+	if code != 4 {
+		t.Fatalf("stale testsuite update exit = %d, want 4", code)
+	}
+	if resp := decodeResponse[struct{}](t, stdout); resp.Error == nil || resp.Error.Code != "CONFLICT" {
+		t.Fatalf("stale testsuite update response = %+v", resp.Error)
+	}
+
+	code, stdout, _ = runCLI(t, "testsuite", "update", "TESTSUITE-999", "--title", "Missing", "--json")
+	if code != 3 {
+		t.Fatalf("missing testsuite update exit = %d, want 3", code)
+	}
+	if resp := decodeResponse[struct{}](t, stdout); resp.Error == nil || resp.Error.Code != "NOT_FOUND" {
+		t.Fatalf("missing testsuite update response = %+v", resp.Error)
+	}
+
+	code, stdout, stderr = runCLI(t, "log", "TESTSUITE-001", "--json")
+	activities := requireSuccess[[]core.Activity](t, code, stdout, stderr)
+	fields := map[string]bool{}
+	for _, activity := range activities {
+		if activity.Action == "update" && activity.Field != nil {
+			fields[*activity.Field] = true
+		}
+	}
+	for _, want := range []string{"title", "status", "body"} {
+		if !fields[want] {
+			t.Fatalf("activity log missing update field %q: %+v", want, activities)
+		}
 	}
 }
