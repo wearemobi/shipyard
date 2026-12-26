@@ -334,3 +334,79 @@ func TestCLITestsuiteUpdate(t *testing.T) {
 		}
 	}
 }
+
+func TestCLIQAProjectAndModeFilters(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	code, stdout, stderr := runCLI(t, "init", "--user", "alice", "--json")
+	_ = requireSuccess[initResult](t, code, stdout, stderr)
+
+	code, stdout, stderr = runCLI(t, "project", "create", "p1", "--name", "P1", "--json")
+	_ = requireSuccess[core.Project](t, code, stdout, stderr)
+	code, stdout, stderr = runCLI(t, "project", "create", "p2", "--name", "P2", "--json")
+	_ = requireSuccess[core.Project](t, code, stdout, stderr)
+
+	for _, tc := range []struct {
+		title   string
+		mode    string
+		project string
+	}{
+		{"Manual 1", "manual", "p1"},
+		{"Automated 1", "automated", "p1"},
+		{"Manual P2", "manual", "p2"},
+	} {
+		code, stdout, stderr = runCLI(t, "testcase", "create", "--title", tc.title, "--mode", tc.mode, "--project", tc.project, "--json")
+		_ = requireSuccess[core.Detail[core.Testcase]](t, code, stdout, stderr)
+	}
+	for _, tc := range []struct{ title, project string }{
+		{"Suite P1", "p1"},
+		{"Suite P2", "p2"},
+	} {
+		code, stdout, stderr = runCLI(t, "testsuite", "create", "--title", tc.title, "--project", tc.project, "--json")
+		_ = requireSuccess[core.Detail[core.Testsuite]](t, code, stdout, stderr)
+	}
+
+	code, stdout, stderr = runCLI(t, "testcase", "list", "--project", "p1", "--json")
+	cases := requireSuccess[core.Page[core.Object]](t, code, stdout, stderr)
+	if cases.Total != 2 || len(cases.Items) != 2 {
+		t.Fatalf("testcase list --project p1 = %+v, want 2", cases)
+	}
+
+	code, stdout, stderr = runCLI(t, "testcase", "list", "--project", "p1", "--mode", "manual", "--json")
+	manual := requireSuccess[core.Page[core.Object]](t, code, stdout, stderr)
+	if manual.Total != 1 || len(manual.Items) != 1 || manual.Items[0].Key != "TESTCASE-001" {
+		t.Fatalf("testcase list --project p1 --mode manual = %+v, want TESTCASE-001", manual)
+	}
+
+	code, stdout, stderr = runCLI(t, "testcase", "list", "--project", "p2", "--mode", "automated", "--json")
+	none := requireSuccess[core.Page[core.Object]](t, code, stdout, stderr)
+	if none.Total != 0 {
+		t.Fatalf("testcase list --project p2 --mode automated total = %d, want 0", none.Total)
+	}
+
+	code, stdout, stderr = runCLI(t, "testcase", "list", "--project", "p2", "--json")
+	p2Cases := requireSuccess[core.Page[core.Object]](t, code, stdout, stderr)
+	if p2Cases.Total != 1 || p2Cases.Items[0].Key != "TESTCASE-003" {
+		t.Fatalf("testcase list --project p2 = %+v, want TESTCASE-003", p2Cases)
+	}
+
+	code, stdout, _ = runCLI(t, "testcase", "list", "--mode", "bogus", "--json")
+	if code != 2 {
+		t.Fatalf("invalid testcase mode exit = %d, want 2", code)
+	}
+	if resp := decodeResponse[struct{}](t, stdout); resp.Error == nil || resp.Error.Code != "INVALID_INPUT" {
+		t.Fatalf("invalid testcase mode response = %+v, want INVALID_INPUT", resp.Error)
+	}
+
+	code, stdout, stderr = runCLI(t, "testsuite", "list", "--project", "p1", "--json")
+	suites := requireSuccess[core.Page[core.Object]](t, code, stdout, stderr)
+	if suites.Total != 1 || suites.Items[0].Key != "TESTSUITE-001" {
+		t.Fatalf("testsuite list --project p1 = %+v, want TESTSUITE-001", suites)
+	}
+	code, stdout, stderr = runCLI(t, "testsuite", "list", "--project", "p2", "--json")
+	suites = requireSuccess[core.Page[core.Object]](t, code, stdout, stderr)
+	if suites.Total != 1 || suites.Items[0].Key != "TESTSUITE-002" {
+		t.Fatalf("testsuite list --project p2 = %+v, want TESTSUITE-002", suites)
+	}
+}

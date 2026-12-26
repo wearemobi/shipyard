@@ -472,7 +472,13 @@ WHERE o.archived_at IS NULL
   AND (?2 IS NULL OR o.namespace = ?2)
   AND (?3 IS NULL OR o.release = ?3)
   AND (?4 IS NULL OR o.assignee = ?4)
-  AND (?5 IS NULL OR m.scope = ?5)
+  AND (?5 IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = ?5
+          AND l.link_type = 'links_to'
+  ))
+  AND (?6 IS NULL OR m.scope = ?6)
 `
 
 type ListMemoriesParams struct {
@@ -480,6 +486,7 @@ type ListMemoriesParams struct {
 	Namespace interface{}
 	Release   interface{}
 	Assignee  interface{}
+	ProjectID interface{}
 	Scope     interface{}
 }
 
@@ -507,6 +514,7 @@ func (q *Queries) ListMemories(ctx context.Context, arg ListMemoriesParams) ([]L
 		arg.Namespace,
 		arg.Release,
 		arg.Assignee,
+		arg.ProjectID,
 		arg.Scope,
 	)
 	if err != nil {
@@ -627,6 +635,12 @@ WHERE o.archived_at IS NULL
   AND (?2 IS NULL OR o.namespace = ?2)
   AND (?3 IS NULL OR o.release = ?3)
   AND (?4 IS NULL OR o.assignee = ?4)
+  AND (?5 IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = ?5
+          AND l.link_type = 'links_to'
+  ))
 `
 
 type ListProfilesParams struct {
@@ -634,6 +648,7 @@ type ListProfilesParams struct {
 	Namespace interface{}
 	Release   interface{}
 	Assignee  interface{}
+	ProjectID interface{}
 }
 
 type ListProfilesRow struct {
@@ -661,6 +676,7 @@ func (q *Queries) ListProfiles(ctx context.Context, arg ListProfilesParams) ([]L
 		arg.Namespace,
 		arg.Release,
 		arg.Assignee,
+		arg.ProjectID,
 	)
 	if err != nil {
 		return nil, err
@@ -711,6 +727,12 @@ WHERE o.archived_at IS NULL
   AND (?2 IS NULL OR o.namespace = ?2)
   AND (?3 IS NULL OR o.release = ?3)
   AND (?4 IS NULL OR o.assignee = ?4)
+  AND (?5 IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = ?5
+          AND l.link_type = 'links_to'
+  ))
 `
 
 type ListSkillsParams struct {
@@ -718,6 +740,7 @@ type ListSkillsParams struct {
 	Namespace interface{}
 	Release   interface{}
 	Assignee  interface{}
+	ProjectID interface{}
 }
 
 type ListSkillsRow struct {
@@ -744,6 +767,7 @@ func (q *Queries) ListSkills(ctx context.Context, arg ListSkillsParams) ([]ListS
 		arg.Namespace,
 		arg.Release,
 		arg.Assignee,
+		arg.ProjectID,
 	)
 	if err != nil {
 		return nil, err
@@ -793,6 +817,12 @@ WHERE o.archived_at IS NULL
   AND (?2 IS NULL OR o.namespace = ?2)
   AND (?3 IS NULL OR o.release = ?3)
   AND (?4 IS NULL OR o.assignee = ?4)
+  AND (?5 IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = ?5
+          AND l.link_type = 'links_to'
+  ))
 `
 
 type ListWikisParams struct {
@@ -800,6 +830,7 @@ type ListWikisParams struct {
 	Namespace interface{}
 	Release   interface{}
 	Assignee  interface{}
+	ProjectID interface{}
 }
 
 type ListWikisRow struct {
@@ -826,6 +857,7 @@ func (q *Queries) ListWikis(ctx context.Context, arg ListWikisParams) ([]ListWik
 		arg.Namespace,
 		arg.Release,
 		arg.Assignee,
+		arg.ProjectID,
 	)
 	if err != nil {
 		return nil, err

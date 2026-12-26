@@ -1209,3 +1209,141 @@ func TestBackupRejectsRelativePathToActiveDatabase(t *testing.T) {
 		t.Fatalf("Backup(./shipyard.db) error = %v, want ErrInvalidInput", err)
 	}
 }
+
+func TestKnowledgeAndQAListFilters(t *testing.T) {
+	store := openTestStore(t)
+	seedUser(t, store, "alice")
+	ctx := t.Context()
+
+	err := store.Write(ctx, func(tx core.Transaction) error {
+		objects := []core.Object{
+			testObject("obj-p1", "PROJ-001", core.TypeProject, "P1", "alice", "active", testTimestamp),
+			testObject("obj-p2", "PROJ-002", core.TypeProject, "P2", "alice", "active", testTimestamp),
+			testObject("obj-tc1", "TESTCASE-001", core.TypeTestcase, "TC1", "alice", "draft", testTimestamp),
+			testObject("obj-tc2", "TESTCASE-002", core.TypeTestcase, "TC2", "alice", "draft", testTimestamp),
+			testObject("obj-ts1", "TESTSUITE-001", core.TypeTestsuite, "TS1", "alice", "draft", testTimestamp),
+			testObject("obj-ts2", "TESTSUITE-002", core.TypeTestsuite, "TS2", "alice", "draft", testTimestamp),
+			testObject("obj-w1", "WIKI-001", core.TypeWiki, "W1", "alice", "draft", testTimestamp),
+			testObject("obj-w2", "WIKI-002", core.TypeWiki, "W2", "alice", "draft", testTimestamp),
+			testObject("obj-s1", "SKILL-001", core.TypeSkill, "S1", "alice", "draft", testTimestamp),
+			testObject("obj-s2", "SKILL-002", core.TypeSkill, "S2", "alice", "draft", testTimestamp),
+			testObject("obj-pr1", "PROFILE-001", core.TypeProfile, "PR1", "alice", "draft", testTimestamp),
+			testObject("obj-pr2", "PROFILE-002", core.TypeProfile, "PR2", "alice", "draft", testTimestamp),
+			testObject("obj-m1", "MEMORY-001", core.TypeMemory, "M1", "alice", "active", testTimestamp),
+			testObject("obj-m2", "MEMORY-002", core.TypeMemory, "M2", "alice", "active", testTimestamp),
+		}
+		for _, object := range objects {
+			if err := tx.InsertObject(ctx, object); err != nil {
+				return err
+			}
+		}
+		if err := tx.InsertProject(ctx, core.Project{Object: core.Object{ID: "obj-p1"}, Slug: "p1"}); err != nil {
+			return err
+		}
+		if err := tx.InsertProject(ctx, core.Project{Object: core.Object{ID: "obj-p2"}, Slug: "p2"}); err != nil {
+			return err
+		}
+		children := []struct {
+			insert func() error
+		}{
+			{func() error {
+				return tx.InsertTestcase(ctx, core.Testcase{Object: core.Object{ID: "obj-tc1"}, Mode: core.TestcaseManual})
+			}},
+			{func() error {
+				return tx.InsertTestcase(ctx, core.Testcase{Object: core.Object{ID: "obj-tc2"}, Mode: core.TestcaseAutomated})
+			}},
+			{func() error { return tx.InsertTestsuite(ctx, core.Testsuite{Object: core.Object{ID: "obj-ts1"}}) }},
+			{func() error { return tx.InsertTestsuite(ctx, core.Testsuite{Object: core.Object{ID: "obj-ts2"}}) }},
+			{func() error { return tx.InsertWiki(ctx, core.Wiki{Object: core.Object{ID: "obj-w1"}, Slug: "w1"}) }},
+			{func() error { return tx.InsertWiki(ctx, core.Wiki{Object: core.Object{ID: "obj-w2"}, Slug: "w2"}) }},
+			{func() error { return tx.InsertSkill(ctx, core.Skill{Object: core.Object{ID: "obj-s1"}, Slug: "s1"}) }},
+			{func() error { return tx.InsertSkill(ctx, core.Skill{Object: core.Object{ID: "obj-s2"}, Slug: "s2"}) }},
+			{func() error {
+				return tx.InsertProfile(ctx, core.Profile{Object: core.Object{ID: "obj-pr1"}, Slug: "pr1"})
+			}},
+			{func() error {
+				return tx.InsertProfile(ctx, core.Profile{Object: core.Object{ID: "obj-pr2"}, Slug: "pr2"})
+			}},
+			{func() error {
+				return tx.InsertMemory(ctx, core.Memory{Object: core.Object{ID: "obj-m1"}, Scope: "team"})
+			}},
+			{func() error {
+				return tx.InsertMemory(ctx, core.Memory{Object: core.Object{ID: "obj-m2"}, Scope: "workspace"})
+			}},
+		}
+		for _, child := range children {
+			if err := child.insert(); err != nil {
+				return err
+			}
+		}
+		for _, src := range []string{"obj-tc1", "obj-ts1", "obj-w1", "obj-s1", "obj-pr1", "obj-m1"} {
+			if err := tx.InsertLink(ctx, core.Link{
+				ID:        "link-p1-" + src,
+				SrcOID:    src,
+				DstOID:    "obj-p1",
+				LinkType:  core.LinkLinksTo,
+				CreatedAt: testTimestamp,
+			}); err != nil {
+				return err
+			}
+		}
+		for _, src := range []string{"obj-tc2", "obj-ts2", "obj-w2", "obj-s2", "obj-pr2", "obj-m2"} {
+			if err := tx.InsertLink(ctx, core.Link{
+				ID:        "link-p2-" + src,
+				SrcOID:    src,
+				DstOID:    "obj-p2",
+				LinkType:  core.LinkLinksTo,
+				CreatedAt: testTimestamp,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("seed filter fixtures error = %v", err)
+	}
+
+	p1 := "obj-p1"
+	p2 := "obj-p2"
+	automated := core.TestcaseAutomated
+	team := "team"
+
+	testcases, err := store.ListTestcases(ctx, core.ListFilter{ProjectID: &p1})
+	if err != nil || testcases.Total != 1 || testcases.Items[0].Key != "TESTCASE-001" {
+		t.Fatalf("ListTestcases(project p1) = %+v, err=%v", testcases, err)
+	}
+	testcases, err = store.ListTestcases(ctx, core.ListFilter{Mode: &automated})
+	if err != nil || testcases.Total != 1 || testcases.Items[0].Key != "TESTCASE-002" {
+		t.Fatalf("ListTestcases(mode automated) = %+v, err=%v", testcases, err)
+	}
+	testcases, err = store.ListTestcases(ctx, core.ListFilter{ProjectID: &p2, Mode: &automated})
+	if err != nil || testcases.Total != 1 || testcases.Items[0].Key != "TESTCASE-002" {
+		t.Fatalf("ListTestcases(project p2, mode automated) = %+v, err=%v", testcases, err)
+	}
+
+	testsuites, err := store.ListTestsuites(ctx, core.ListFilter{ProjectID: &p1})
+	if err != nil || testsuites.Total != 1 || testsuites.Items[0].Key != "TESTSUITE-001" {
+		t.Fatalf("ListTestsuites(project p1) = %+v, err=%v", testsuites, err)
+	}
+	wikis, err := store.ListWikis(ctx, core.ListFilter{ProjectID: &p1})
+	if err != nil || wikis.Total != 1 || wikis.Items[0].Key != "WIKI-001" {
+		t.Fatalf("ListWikis(project p1) = %+v, err=%v", wikis, err)
+	}
+	skills, err := store.ListSkills(ctx, core.ListFilter{ProjectID: &p1})
+	if err != nil || skills.Total != 1 || skills.Items[0].Key != "SKILL-001" {
+		t.Fatalf("ListSkills(project p1) = %+v, err=%v", skills, err)
+	}
+	profiles, err := store.ListProfiles(ctx, core.ListFilter{ProjectID: &p1})
+	if err != nil || profiles.Total != 1 || profiles.Items[0].Key != "PROFILE-001" {
+		t.Fatalf("ListProfiles(project p1) = %+v, err=%v", profiles, err)
+	}
+	memories, err := store.ListMemories(ctx, core.ListFilter{ProjectID: &p1, Scope: &team})
+	if err != nil || memories.Total != 1 || memories.Items[0].Key != "MEMORY-001" {
+		t.Fatalf("ListMemories(project p1, scope team) = %+v, err=%v", memories, err)
+	}
+	memories, err = store.ListMemories(ctx, core.ListFilter{ProjectID: &p2})
+	if err != nil || memories.Total != 1 || memories.Items[0].Key != "MEMORY-002" {
+		t.Fatalf("ListMemories(project p2) = %+v, err=%v", memories, err)
+	}
+}

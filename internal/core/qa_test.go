@@ -384,3 +384,57 @@ func TestTestrunLifecycle(t *testing.T) {
 	mustFindAction(t, activities, "result")
 	mustFindAction(t, activities, "complete")
 }
+
+func TestTestcaseListFilters(t *testing.T) {
+	ctx := context.Background()
+	store := newStore(t)
+	app := newApp(t, store, "alice")
+
+	p1, err := app.CreateProject(ctx, core.CreateProjectInput{Slug: "p1", Title: "P1"})
+	mustNoError(t, err, "create p1")
+	p2, err := app.CreateProject(ctx, core.CreateProjectInput{Slug: "p2", Title: "P2"})
+	mustNoError(t, err, "create p2")
+
+	for _, input := range []core.CreateTestcaseInput{
+		{ProjectRef: ptr("p1"), Title: "Manual 1", Mode: core.TestcaseManual},
+		{ProjectRef: ptr("p1"), Title: "Manual 2", Mode: core.TestcaseManual},
+		{ProjectRef: ptr("p1"), Title: "Manual 3", Mode: core.TestcaseManual},
+		{ProjectRef: ptr("p1"), Title: "Automated 1", Mode: core.TestcaseAutomated},
+		{ProjectRef: ptr("p2"), Title: "Manual P2", Mode: core.TestcaseManual},
+	} {
+		if _, err := app.CreateTestcase(ctx, input); err != nil {
+			t.Fatalf("create testcase %q: %v", input.Title, err)
+		}
+	}
+
+	page, err := app.ListTestcases(ctx, core.ListFilter{ProjectID: &p1.ID})
+	mustNoError(t, err, "list p1 testcases")
+	if page.Total != 4 || len(page.Items) != 4 {
+		t.Fatalf("p1 testcases = %+v, want Total=4", page)
+	}
+
+	manual := core.TestcaseManual
+	page, err = app.ListTestcases(ctx, core.ListFilter{ProjectID: &p1.ID, Mode: &manual, Limit: 1})
+	mustNoError(t, err, "list p1 manual testcases with limit")
+	if page.Total != 3 || len(page.Items) != 1 || page.Limit != 1 {
+		t.Fatalf("manual p1 page = %+v, want Total=3 len=1 Limit=1", page)
+	}
+
+	page, err = app.ListTestcases(ctx, core.ListFilter{ProjectID: &p2.ID})
+	mustNoError(t, err, "list p2 testcases")
+	if page.Total != 1 || page.Items[0].Key != "TESTCASE-005" {
+		t.Fatalf("p2 testcases = %+v, want TESTCASE-005", page)
+	}
+
+	automated := core.TestcaseAutomated
+	page, err = app.ListTestcases(ctx, core.ListFilter{ProjectID: &p2.ID, Mode: &automated})
+	mustNoError(t, err, "list p2 automated testcases")
+	if page.Total != 0 {
+		t.Fatalf("p2 automated total = %d, want 0", page.Total)
+	}
+
+	invalid := core.TestcaseMode("bogus")
+	if _, err := app.ListTestcases(ctx, core.ListFilter{Mode: &invalid}); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("invalid mode error = %v, want ErrInvalidInput", err)
+	}
+}

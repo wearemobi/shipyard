@@ -305,6 +305,13 @@ WHERE o.archived_at IS NULL
   AND (?2 IS NULL OR o.namespace = ?2)
   AND (?3 IS NULL OR o.release = ?3)
   AND (?4 IS NULL OR o.assignee = ?4)
+  AND (?5 IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = ?5
+          AND l.link_type = 'links_to'
+  ))
+  AND (?6 IS NULL OR t.mode = ?6)
 `
 
 type ListTestcasesParams struct {
@@ -312,6 +319,8 @@ type ListTestcasesParams struct {
 	Namespace interface{}
 	Release   interface{}
 	Assignee  interface{}
+	ProjectID interface{}
+	Mode      interface{}
 }
 
 type ListTestcasesRow struct {
@@ -338,6 +347,8 @@ func (q *Queries) ListTestcases(ctx context.Context, arg ListTestcasesParams) ([
 		arg.Namespace,
 		arg.Release,
 		arg.Assignee,
+		arg.ProjectID,
+		arg.Mode,
 	)
 	if err != nil {
 		return nil, err
@@ -499,6 +510,12 @@ WHERE o.archived_at IS NULL
   AND (?2 IS NULL OR o.namespace = ?2)
   AND (?3 IS NULL OR o.release = ?3)
   AND (?4 IS NULL OR o.assignee = ?4)
+  AND (?5 IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = ?5
+          AND l.link_type = 'links_to'
+  ))
 `
 
 type ListTestsuitesParams struct {
@@ -506,6 +523,7 @@ type ListTestsuitesParams struct {
 	Namespace interface{}
 	Release   interface{}
 	Assignee  interface{}
+	ProjectID interface{}
 }
 
 func (q *Queries) ListTestsuites(ctx context.Context, arg ListTestsuitesParams) ([]Object, error) {
@@ -514,6 +532,7 @@ func (q *Queries) ListTestsuites(ctx context.Context, arg ListTestsuitesParams) 
 		arg.Namespace,
 		arg.Release,
 		arg.Assignee,
+		arg.ProjectID,
 	)
 	if err != nil {
 		return nil, err

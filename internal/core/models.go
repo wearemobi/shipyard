@@ -286,6 +286,8 @@ type ListFilter struct {
 	ProjectID *string
 	SprintID  *string
 	Tag       *string
+	Scope     *string
+	Mode      *TestcaseMode
 	Limit     int
 	Offset    int
 	SortBy    string // allowlist: created_at | updated_at | key | status | title

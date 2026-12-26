@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strconv"
@@ -42,19 +43,17 @@ func newWikiCreateCmd(rt *runtime) *cobra.Command {
 			if titleValue == "" {
 				return fmt.Errorf("wiki create: --title is required: %w", core.ErrInvalidInput)
 			}
-			if _, err := resolveOptionalProject(cmd, app, project); err != nil {
-				return err
-			}
 			content, err := ReadBody(body, bodyFile, cmd.InOrStdin())
 			if err != nil {
 				return err
 			}
 
 			detail, err := app.CreateWiki(cmd.Context(), core.CreateWikiInput{
-				Slug:      args[0],
-				Title:     titleValue,
-				Body:      content,
-				Namespace: optionalFlag(namespace),
+				Slug:       args[0],
+				Title:      titleValue,
+				Body:       content,
+				ProjectRef: optionalFlag(project),
+				Namespace:  optionalFlag(namespace),
 			})
 			if err != nil {
 				return err
@@ -88,10 +87,10 @@ func newWikiListCmd(rt *runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if _, err := resolveOptionalProject(cmd, app, project); err != nil {
+			filter, err := newKnowledgeListFilter(cmd.Context(), app, project, status)
+			if err != nil {
 				return err
 			}
-			filter := core.ListFilter{Status: optionalFlag(status)}
 			page, err := app.ListWikis(cmd.Context(), filter)
 			if err != nil {
 				return err
@@ -266,19 +265,17 @@ func newSkillCreateCmd(rt *runtime) *cobra.Command {
 			if titleValue == "" {
 				return fmt.Errorf("skill create: --title is required: %w", core.ErrInvalidInput)
 			}
-			if _, err := resolveOptionalProject(cmd, app, project); err != nil {
-				return err
-			}
 			content, err := ReadBody(body, bodyFile, cmd.InOrStdin())
 			if err != nil {
 				return err
 			}
 
 			detail, err := app.CreateSkill(cmd.Context(), core.CreateSkillInput{
-				Slug:      args[0],
-				Title:     titleValue,
-				Body:      content,
-				Namespace: optionalFlag(namespace),
+				Slug:       args[0],
+				Title:      titleValue,
+				Body:       content,
+				ProjectRef: optionalFlag(project),
+				Namespace:  optionalFlag(namespace),
 			})
 			if err != nil {
 				return err
@@ -312,10 +309,11 @@ func newSkillListCmd(rt *runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if _, err := resolveOptionalProject(cmd, app, project); err != nil {
+			filter, err := newKnowledgeListFilter(cmd.Context(), app, project, status)
+			if err != nil {
 				return err
 			}
-			page, err := app.ListSkills(cmd.Context(), core.ListFilter{Status: optionalFlag(status)})
+			page, err := app.ListSkills(cmd.Context(), filter)
 			if err != nil {
 				return err
 			}
@@ -491,20 +489,18 @@ func newProfileCreateCmd(rt *runtime) *cobra.Command {
 			if titleValue == "" {
 				return fmt.Errorf("profile create: --title is required: %w", core.ErrInvalidInput)
 			}
-			if _, err := resolveOptionalProject(cmd, app, project); err != nil {
-				return err
-			}
 			content, err := ReadBody(body, bodyFile, cmd.InOrStdin())
 			if err != nil {
 				return err
 			}
 
 			detail, err := app.CreateProfile(cmd.Context(), core.CreateProfileInput{
-				Slug:      args[0],
-				Title:     titleValue,
-				Role:      optionalFlag(role),
-				Body:      content,
-				Namespace: optionalFlag(namespace),
+				Slug:       args[0],
+				Title:      titleValue,
+				Role:       optionalFlag(role),
+				Body:       content,
+				ProjectRef: optionalFlag(project),
+				Namespace:  optionalFlag(namespace),
 			})
 			if err != nil {
 				return err
@@ -539,10 +535,11 @@ func newProfileListCmd(rt *runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if _, err := resolveOptionalProject(cmd, app, project); err != nil {
+			filter, err := newKnowledgeListFilter(cmd.Context(), app, project, status)
+			if err != nil {
 				return err
 			}
-			page, err := app.ListProfiles(cmd.Context(), core.ListFilter{Status: optionalFlag(status)})
+			page, err := app.ListProfiles(cmd.Context(), filter)
 			if err != nil {
 				return err
 			}
@@ -756,18 +753,16 @@ func newMemoryCreateCmd(rt *runtime) *cobra.Command {
 			if titleValue == "" {
 				return fmt.Errorf("memory create: --title is required: %w", core.ErrInvalidInput)
 			}
-			if _, err := resolveOptionalProject(cmd, app, project); err != nil {
-				return err
-			}
 			content, err := ReadBody(body, bodyFile, cmd.InOrStdin())
 			if err != nil {
 				return err
 			}
 
 			detail, err := app.CreateMemory(cmd.Context(), core.CreateMemoryInput{
-				Title: titleValue,
-				Scope: scope,
-				Body:  content,
+				Title:      titleValue,
+				Scope:      scope,
+				Body:       content,
+				ProjectRef: optionalFlag(project),
 			})
 			if err != nil {
 				return err
@@ -801,32 +796,22 @@ func newMemoryListCmd(rt *runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if _, err := resolveOptionalProject(cmd, app, project); err != nil {
-				return err
-			}
-			page, err := app.ListMemories(cmd.Context(), core.ListFilter{Status: optionalFlag(status)})
+			filter, err := newKnowledgeListFilter(cmd.Context(), app, project, status)
 			if err != nil {
 				return err
 			}
-			items := page.Items
-			if items == nil {
-				items = []core.Memory{}
+			filter.Scope = optionalFlag(scope)
+			page, err := app.ListMemories(cmd.Context(), filter)
+			if err != nil {
+				return err
 			}
-			if want := strings.TrimSpace(scope); want != "" {
-				filtered := make([]core.Memory, 0, len(items))
-				for _, item := range items {
-					if item.Scope == want {
-						filtered = append(filtered, item)
-					}
-				}
-				items = filtered
-				page.Items = items
-				page.Total = len(items)
+			if page.Items == nil {
+				page.Items = []core.Memory{}
 			}
 			if rt.jsonMode {
 				return writeResponse(cmd, page)
 			}
-			return writeMemoryTable(cmd.OutOrStdout(), items)
+			return writeMemoryTable(cmd.OutOrStdout(), page.Items)
 		},
 	}
 
@@ -964,15 +949,16 @@ func newMemoryUpdateCmd(rt *runtime) *cobra.Command {
 	return cmd
 }
 
-func resolveOptionalProject(cmd *cobra.Command, app *core.App, ref string) (*core.Detail[core.Project], error) {
-	if strings.TrimSpace(ref) == "" {
-		return nil, nil
+func newKnowledgeListFilter(ctx context.Context, app *core.App, project, status string) (core.ListFilter, error) {
+	filter := core.ListFilter{Status: optionalFlag(status)}
+	if ref := strings.TrimSpace(project); ref != "" {
+		resolved, err := app.GetProject(ctx, ref)
+		if err != nil {
+			return core.ListFilter{}, fmt.Errorf("resolve project %q: %w", ref, err)
+		}
+		filter.ProjectID = &resolved.Item.ID
 	}
-	project, err := app.GetProject(cmd.Context(), ref)
-	if err != nil {
-		return nil, fmt.Errorf("resolve project %q: %w", strings.TrimSpace(ref), err)
-	}
-	return project, nil
+	return filter, nil
 }
 
 func writeWikiTable(w io.Writer, items []core.Wiki) error {

@@ -151,6 +151,9 @@ func (a *App) GetTestcase(ctx context.Context, key string) (*Detail[Testcase], e
 
 // ListTestcases lists, sorts and pages testcases.
 func (a *App) ListTestcases(ctx context.Context, filter ListFilter) (Page[Testcase], error) {
+	if filter.Mode != nil && !isValidTestcaseMode(*filter.Mode) {
+		return Page[Testcase]{}, fmt.Errorf("list testcases: invalid mode %q: %w", *filter.Mode, ErrInvalidInput)
+	}
 	page, err := a.store.ListTestcases(ctx, filter)
 	if err != nil {
 		return Page[Testcase]{}, fmt.Errorf("list testcases: %w", err)

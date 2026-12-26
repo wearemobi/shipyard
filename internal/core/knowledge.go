@@ -9,47 +9,63 @@ import (
 
 // CreateWikiInput defines the fields accepted when creating a Wiki page.
 type CreateWikiInput struct {
-	Slug      string
-	Title     string
-	Body      *string
-	Namespace *string
-	Release   *string
-	Assignee  *string
-	Metadata  *string
+	Slug       string
+	Title      string
+	Body       *string
+	ProjectRef *string
+	Namespace  *string
+	Release    *string
+	Assignee   *string
+	Metadata   *string
 }
 
 // CreateSkillInput defines the fields accepted when creating a Skill.
 type CreateSkillInput struct {
-	Slug      string
-	Title     string
-	Body      *string
-	Namespace *string
-	Release   *string
-	Assignee  *string
-	Metadata  *string
+	Slug       string
+	Title      string
+	Body       *string
+	ProjectRef *string
+	Namespace  *string
+	Release    *string
+	Assignee   *string
+	Metadata   *string
 }
 
 // CreateProfileInput defines the fields accepted when creating a Profile.
 type CreateProfileInput struct {
-	Slug      string
-	Title     string
-	Role      *string
-	Body      *string
-	Namespace *string
-	Release   *string
-	Assignee  *string
-	Metadata  *string
+	Slug       string
+	Title      string
+	Role       *string
+	Body       *string
+	ProjectRef *string
+	Namespace  *string
+	Release    *string
+	Assignee   *string
+	Metadata   *string
 }
 
 // CreateMemoryInput defines the fields accepted when creating a Memory.
 type CreateMemoryInput struct {
-	Title     string
-	Scope     string
-	Body      *string
-	Namespace *string
-	Release   *string
-	Assignee  *string
-	Metadata  *string
+	Title      string
+	Scope      string
+	Body       *string
+	ProjectRef *string
+	Namespace  *string
+	Release    *string
+	Assignee   *string
+	Metadata   *string
+}
+
+func resolveProjectRef(ctx context.Context, tx Transaction, ref *string) (*Project, error) {
+	cleaned := cleanOptional(ref)
+	if cleaned == nil {
+		return nil, nil
+	}
+	project, err := tx.GetProjectByKeyOrSlug(ctx, *cleaned)
+	if err != nil {
+		return nil, fmt.Errorf("resolve project %q: %w", *cleaned, err)
+	}
+	return project, nil
 }
 
 // CreateWiki registers a draft Wiki page with a unique slug.
@@ -71,6 +87,10 @@ func (a *App) CreateWiki(ctx context.Context, input CreateWikiInput) (*Detail[Wi
 			return err
 		}
 		if err := ensureUserHandle(ctx, tx, input.Assignee, now); err != nil {
+			return err
+		}
+		project, err := resolveProjectRef(ctx, tx, input.ProjectRef)
+		if err != nil {
 			return err
 		}
 		if _, lookupErr := tx.GetWikiByKeyOrSlug(ctx, slug); lookupErr == nil {
@@ -105,11 +125,20 @@ func (a *App) CreateWiki(ctx context.Context, input CreateWikiInput) (*Detail[Wi
 			}
 		}
 
+		links := make([]Link, 0, 1)
+		if project != nil {
+			link, err := insertLink(ctx, tx, object.ID, project.ID, LinkLinksTo, now)
+			if err != nil {
+				return fmt.Errorf("link wiki %q to project %q: %w", object.Key, project.Key, err)
+			}
+			links = append(links, *link)
+		}
+
 		if err := insertActivity(ctx, tx, &object.ID, actor, "create", nil, nil, nil, optionalOf(object.Key), now); err != nil {
 			return err
 		}
 
-		detail = &Detail[Wiki]{Item: wiki, Content: content, Links: []Link{}}
+		detail = &Detail[Wiki]{Item: wiki, Content: content, Links: links}
 		return nil
 	})
 	if err != nil {
@@ -166,6 +195,10 @@ func (a *App) CreateSkill(ctx context.Context, input CreateSkillInput) (*Detail[
 		if err := ensureUserHandle(ctx, tx, input.Assignee, now); err != nil {
 			return err
 		}
+		project, err := resolveProjectRef(ctx, tx, input.ProjectRef)
+		if err != nil {
+			return err
+		}
 		if _, lookupErr := tx.GetSkillByKeyOrSlug(ctx, slug); lookupErr == nil {
 			return fmt.Errorf("create skill %q: slug already exists: %w", slug, ErrConflict)
 		} else if !errors.Is(lookupErr, ErrNotFound) {
@@ -198,11 +231,20 @@ func (a *App) CreateSkill(ctx context.Context, input CreateSkillInput) (*Detail[
 			}
 		}
 
+		links := make([]Link, 0, 1)
+		if project != nil {
+			link, err := insertLink(ctx, tx, object.ID, project.ID, LinkLinksTo, now)
+			if err != nil {
+				return fmt.Errorf("link skill %q to project %q: %w", object.Key, project.Key, err)
+			}
+			links = append(links, *link)
+		}
+
 		if err := insertActivity(ctx, tx, &object.ID, actor, "create", nil, nil, nil, optionalOf(object.Key), now); err != nil {
 			return err
 		}
 
-		detail = &Detail[Skill]{Item: skill, Content: content, Links: []Link{}}
+		detail = &Detail[Skill]{Item: skill, Content: content, Links: links}
 		return nil
 	})
 	if err != nil {
@@ -259,6 +301,10 @@ func (a *App) CreateProfile(ctx context.Context, input CreateProfileInput) (*Pro
 		if err := ensureUserHandle(ctx, tx, input.Assignee, now); err != nil {
 			return err
 		}
+		project, err := resolveProjectRef(ctx, tx, input.ProjectRef)
+		if err != nil {
+			return err
+		}
 		if _, lookupErr := tx.GetProfileByKeyOrSlug(ctx, slug); lookupErr == nil {
 			return fmt.Errorf("create profile %q: slug already exists: %w", slug, ErrConflict)
 		} else if !errors.Is(lookupErr, ErrNotFound) {
@@ -291,11 +337,20 @@ func (a *App) CreateProfile(ctx context.Context, input CreateProfileInput) (*Pro
 			}
 		}
 
+		links := make([]Link, 0, 1)
+		if project != nil {
+			link, err := insertLink(ctx, tx, object.ID, project.ID, LinkLinksTo, now)
+			if err != nil {
+				return fmt.Errorf("link profile %q to project %q: %w", object.Key, project.Key, err)
+			}
+			links = append(links, *link)
+		}
+
 		if err := insertActivity(ctx, tx, &object.ID, actor, "create", nil, nil, nil, optionalOf(object.Key), now); err != nil {
 			return err
 		}
 
-		detail = &ProfileDetail{Item: profile, Content: content, Links: []Link{}, Skills: []Skill{}}
+		detail = &ProfileDetail{Item: profile, Content: content, Links: links, Skills: []Skill{}}
 		return nil
 	})
 	if err != nil {
@@ -463,6 +518,10 @@ func (a *App) CreateMemory(ctx context.Context, input CreateMemoryInput) (*Detai
 		if err := ensureUserHandle(ctx, tx, input.Assignee, now); err != nil {
 			return err
 		}
+		project, err := resolveProjectRef(ctx, tx, input.ProjectRef)
+		if err != nil {
+			return err
+		}
 
 		object, err := a.insertObject(ctx, tx, objectDraft{
 			Type:      TypeMemory,
@@ -490,11 +549,20 @@ func (a *App) CreateMemory(ctx context.Context, input CreateMemoryInput) (*Detai
 			}
 		}
 
+		links := make([]Link, 0, 1)
+		if project != nil {
+			link, err := insertLink(ctx, tx, object.ID, project.ID, LinkLinksTo, now)
+			if err != nil {
+				return fmt.Errorf("link memory %q to project %q: %w", object.Key, project.Key, err)
+			}
+			links = append(links, *link)
+		}
+
 		if err := insertActivity(ctx, tx, &object.ID, actor, "create", nil, nil, nil, optionalOf(object.Key), now); err != nil {
 			return err
 		}
 
-		detail = &Detail[Memory]{Item: memory, Content: content, Links: []Link{}}
+		detail = &Detail[Memory]{Item: memory, Content: content, Links: links}
 		return nil
 	})
 	if err != nil {
