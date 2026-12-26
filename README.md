@@ -70,7 +70,7 @@ sy log --last 5
 ## Documentation
 
 - [SHIPYARD.md](SHIPYARD.md) — design overview and roadmap.
-- [docs/specs/](docs/specs/) — approved specifications (`SPEC-001`..`SPEC-019`).
+- [docs/specs/](docs/specs/) — approved specifications (`SPEC-001`..`SPEC-022`).
 - [docs/qa/QA-SUITE-v0.1.md](docs/qa/QA-SUITE-v0.1.md) — `v0.1.0` acceptance QA suite.
 
 ## License
