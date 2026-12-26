@@ -129,9 +129,13 @@ func TestProfileSkillsAndRenderBundle(t *testing.T) {
 	_, err = app.CreateSkill(ctx, core.CreateSkillInput{Slug: "git", Title: "Git", Body: ptr("Use conventional commits.")})
 	mustNoError(t, err, "create skill B")
 
-	updated, err := app.AddSkillToProfile(ctx, profile.Item.Key, skillA.Item.Key)
+	first, err := app.AddSkillToProfile(ctx, profile.Item.Key, skillA.Item.Key)
 	mustNoError(t, err, "add skill A")
-	updated, err = app.AddSkillToProfile(ctx, "franky", "git")
+	if len(first.Skills) != 1 || first.Skills[0].Slug != "go" {
+		t.Fatalf("after skill A: skills = %+v, want [go]", first.Skills)
+	}
+
+	updated, err := app.AddSkillToProfile(ctx, "franky", "git")
 	mustNoError(t, err, "add skill B by slug")
 	if len(updated.Skills) != 2 {
 		t.Fatalf("skills len = %d, want 2", len(updated.Skills))
