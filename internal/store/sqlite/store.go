@@ -586,6 +586,8 @@ func (r *reader) ListTestcases(ctx context.Context, filter core.ListFilter) (cor
 		Namespace: optionalString(filter.Namespace),
 		Release:   optionalString(filter.Release),
 		Assignee:  optionalString(filter.Assignee),
+		ProjectID: optionalString(filter.ProjectID),
+		Mode:      optionalTestcaseMode(filter.Mode),
 	})
 	if err != nil {
 		return core.Page[core.Testcase]{}, fmt.Errorf("list testcases: %w", mapError(err))
@@ -623,6 +625,7 @@ func (r *reader) ListTestsuites(ctx context.Context, filter core.ListFilter) (co
 		Namespace: optionalString(filter.Namespace),
 		Release:   optionalString(filter.Release),
 		Assignee:  optionalString(filter.Assignee),
+		ProjectID: optionalString(filter.ProjectID),
 	})
 	if err != nil {
 		return core.Page[core.Testsuite]{}, fmt.Errorf("list testsuites: %w", mapError(err))
@@ -739,6 +742,7 @@ func (r *reader) ListWikis(ctx context.Context, filter core.ListFilter) (core.Pa
 		Namespace: optionalString(filter.Namespace),
 		Release:   optionalString(filter.Release),
 		Assignee:  optionalString(filter.Assignee),
+		ProjectID: optionalString(filter.ProjectID),
 	})
 	if err != nil {
 		return core.Page[core.Wiki]{}, fmt.Errorf("list wikis: %w", mapError(err))
@@ -790,6 +794,7 @@ func (r *reader) ListSkills(ctx context.Context, filter core.ListFilter) (core.P
 		Namespace: optionalString(filter.Namespace),
 		Release:   optionalString(filter.Release),
 		Assignee:  optionalString(filter.Assignee),
+		ProjectID: optionalString(filter.ProjectID),
 	})
 	if err != nil {
 		return core.Page[core.Skill]{}, fmt.Errorf("list skills: %w", mapError(err))
@@ -843,6 +848,7 @@ func (r *reader) ListProfiles(ctx context.Context, filter core.ListFilter) (core
 		Namespace: optionalString(filter.Namespace),
 		Release:   optionalString(filter.Release),
 		Assignee:  optionalString(filter.Assignee),
+		ProjectID: optionalString(filter.ProjectID),
 	})
 	if err != nil {
 		return core.Page[core.Profile]{}, fmt.Errorf("list profiles: %w", mapError(err))
@@ -900,7 +906,8 @@ func (r *reader) ListMemories(ctx context.Context, filter core.ListFilter) (core
 		Namespace: optionalString(filter.Namespace),
 		Release:   optionalString(filter.Release),
 		Assignee:  optionalString(filter.Assignee),
-		Scope:     nil,
+		Scope:     optionalString(filter.Scope),
+		ProjectID: optionalString(filter.ProjectID),
 	})
 	if err != nil {
 		return core.Page[core.Memory]{}, fmt.Errorf("list memories: %w", mapError(err))
@@ -1733,6 +1740,13 @@ func optionalObjectType(value *core.ObjectType) any {
 }
 
 func optionalTaskType(value *core.TaskType) any {
+	if value == nil {
+		return nil
+	}
+	return string(*value)
+}
+
+func optionalTestcaseMode(value *core.TestcaseMode) any {
 	if value == nil {
 		return nil
 	}

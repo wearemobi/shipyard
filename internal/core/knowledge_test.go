@@ -218,3 +218,95 @@ func TestKnowledgeUpdateObjectReuse(t *testing.T) {
 	_, err = app.UpdateObject(ctx, core.UpdateObjectInput{Key: profile.Item.Key, Status: ptr("active"), Body: ptr("v2")})
 	mustNoError(t, err, "update profile via UpdateObject")
 }
+
+func TestKnowledgeProjectLinksAndFilters(t *testing.T) {
+	ctx := context.Background()
+	store := newStore(t)
+	app := newApp(t, store, "alice")
+
+	p1, err := app.CreateProject(ctx, core.CreateProjectInput{Slug: "p1", Title: "P1"})
+	mustNoError(t, err, "create p1")
+	p2, err := app.CreateProject(ctx, core.CreateProjectInput{Slug: "p2", Title: "P2"})
+	mustNoError(t, err, "create p2")
+
+	wiki, err := app.CreateWiki(ctx, core.CreateWikiInput{Slug: "w1", Title: "Wiki 1", ProjectRef: ptr("p1")})
+	mustNoError(t, err, "create wiki with project")
+	skill, err := app.CreateSkill(ctx, core.CreateSkillInput{Slug: "s1", Title: "Skill 1", ProjectRef: ptr("p1")})
+	mustNoError(t, err, "create skill with project")
+	profile, err := app.CreateProfile(ctx, core.CreateProfileInput{Slug: "pr1", Title: "Profile 1", ProjectRef: ptr("p1")})
+	mustNoError(t, err, "create profile with project")
+	memory, err := app.CreateMemory(ctx, core.CreateMemoryInput{Title: "Memory 1", Scope: "team", ProjectRef: ptr("p1")})
+	mustNoError(t, err, "create memory with project")
+
+	for name, links := range map[string][]core.Link{
+		"wiki":    wiki.Links,
+		"skill":   skill.Links,
+		"profile": profile.Links,
+		"memory":  memory.Links,
+	} {
+		if !hasLink(links, p1.ID, core.LinkLinksTo) {
+			t.Fatalf("%s links = %+v, want links_to %s", name, links, p1.ID)
+		}
+	}
+
+	if _, err := app.CreateWiki(ctx, core.CreateWikiInput{Slug: "bad-wiki", Title: "Bad", ProjectRef: ptr("missing")}); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("wiki missing project error = %v, want ErrNotFound", err)
+	}
+	if _, err := app.CreateSkill(ctx, core.CreateSkillInput{Slug: "bad-skill", Title: "Bad", ProjectRef: ptr("missing")}); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("skill missing project error = %v, want ErrNotFound", err)
+	}
+	if _, err := app.CreateProfile(ctx, core.CreateProfileInput{Slug: "bad-profile", Title: "Bad", ProjectRef: ptr("missing")}); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("profile missing project error = %v, want ErrNotFound", err)
+	}
+	if _, err := app.CreateMemory(ctx, core.CreateMemoryInput{Title: "Bad", ProjectRef: ptr("missing")}); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("memory missing project error = %v, want ErrNotFound", err)
+	}
+
+	wikis, err := app.ListWikis(ctx, core.ListFilter{})
+	mustNoError(t, err, "list wikis")
+	if wikis.Total != 1 {
+		t.Fatalf("wikis total after failed create = %d, want 1", wikis.Total)
+	}
+	skills, err := app.ListSkills(ctx, core.ListFilter{})
+	mustNoError(t, err, "list skills")
+	if skills.Total != 1 {
+		t.Fatalf("skills total after failed create = %d, want 1", skills.Total)
+	}
+	profiles, err := app.ListProfiles(ctx, core.ListFilter{})
+	mustNoError(t, err, "list profiles")
+	if profiles.Total != 1 {
+		t.Fatalf("profiles total after failed create = %d, want 1", profiles.Total)
+	}
+
+	memory2, err := app.CreateMemory(ctx, core.CreateMemoryInput{Title: "Memory 2", Scope: "workspace"})
+	mustNoError(t, err, "create memory2")
+	if memory2.Item.Key != "MEMORY-002" {
+		t.Fatalf("memory2 key = %q, want MEMORY-002 (failed create must not bump sequence)", memory2.Item.Key)
+	}
+	memory3, err := app.CreateMemory(ctx, core.CreateMemoryInput{Title: "Memory 3", Scope: "team"})
+	mustNoError(t, err, "create memory3")
+	if memory3.Item.Key != "MEMORY-003" {
+		t.Fatalf("memory3 key = %q, want MEMORY-003", memory3.Item.Key)
+	}
+
+	team := "team"
+	page, err := app.ListMemories(ctx, core.ListFilter{Scope: &team, Limit: 1})
+	mustNoError(t, err, "list memories by scope")
+	if page.Total != 2 || len(page.Items) != 1 || page.Limit != 1 {
+		t.Fatalf("scoped memory page = %+v, want Total=2 len=1 Limit=1", page)
+	}
+	if page.Items[0].Key != memory.Item.Key {
+		t.Fatalf("scoped memory page item = %q, want %q", page.Items[0].Key, memory.Item.Key)
+	}
+
+	filtered, err := app.ListWikis(ctx, core.ListFilter{ProjectID: &p2.ID})
+	mustNoError(t, err, "list wikis by p2")
+	if filtered.Total != 0 {
+		t.Fatalf("p2 wikis total = %d, want 0", filtered.Total)
+	}
+	filtered, err = app.ListWikis(ctx, core.ListFilter{ProjectID: &p1.ID})
+	mustNoError(t, err, "list wikis by p1")
+	if filtered.Total != 1 || filtered.Items[0].Key != wiki.Item.Key {
+		t.Fatalf("p1 wikis = %+v, want %s", filtered, wiki.Item.Key)
+	}
+}

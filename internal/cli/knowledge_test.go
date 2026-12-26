@@ -158,3 +158,107 @@ func TestCLIKnowledgeDeterministicErrors(t *testing.T) {
 		t.Fatalf("expected CONFLICT, got %+v", resp.Error)
 	}
 }
+
+func TestCLIProjectFiltersAndCreateLinks(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	code, stdout, stderr := runCLI(t, "init", "--user", "alice", "--json")
+	_ = requireSuccess[initResult](t, code, stdout, stderr)
+
+	code, stdout, stderr = runCLI(t, "project", "create", "p1", "--name", "P1", "--json")
+	p1 := requireSuccess[core.Project](t, code, stdout, stderr)
+	code, stdout, stderr = runCLI(t, "project", "create", "p2", "--name", "P2", "--json")
+	p2 := requireSuccess[core.Project](t, code, stdout, stderr)
+
+	linkedTo := func(links []core.Link, dstOID string) bool {
+		for _, link := range links {
+			if link.LinkType == core.LinkLinksTo && link.DstOID == dstOID {
+				return true
+			}
+		}
+		return false
+	}
+
+	code, stdout, stderr = runCLI(t, "wiki", "create", "w1", "--title", "W1", "--project", "p1", "--json")
+	wiki1 := requireSuccess[core.Detail[core.Wiki]](t, code, stdout, stderr)
+	if !linkedTo(wiki1.Links, p1.ID) {
+		t.Fatalf("wiki create links = %+v, want link to p1", wiki1.Links)
+	}
+	code, stdout, stderr = runCLI(t, "wiki", "create", "w2", "--title", "W2", "--project", "p2", "--json")
+	wiki2 := requireSuccess[core.Detail[core.Wiki]](t, code, stdout, stderr)
+	if !linkedTo(wiki2.Links, p2.ID) {
+		t.Fatalf("wiki2 create links = %+v, want link to p2", wiki2.Links)
+	}
+
+	code, stdout, stderr = runCLI(t, "skill", "create", "s1", "--title", "S1", "--project", "p1", "--json")
+	skill1 := requireSuccess[core.Detail[core.Skill]](t, code, stdout, stderr)
+	if !linkedTo(skill1.Links, p1.ID) {
+		t.Fatalf("skill create links = %+v, want link to p1", skill1.Links)
+	}
+	code, stdout, stderr = runCLI(t, "skill", "create", "s2", "--title", "S2", "--project", "p2", "--json")
+	_ = requireSuccess[core.Detail[core.Skill]](t, code, stdout, stderr)
+
+	code, stdout, stderr = runCLI(t, "profile", "create", "pr1", "--title", "PR1", "--project", "p1", "--json")
+	profile1 := requireSuccess[core.ProfileDetail](t, code, stdout, stderr)
+	if !linkedTo(profile1.Links, p1.ID) {
+		t.Fatalf("profile create links = %+v, want link to p1", profile1.Links)
+	}
+	code, stdout, stderr = runCLI(t, "profile", "create", "pr2", "--title", "PR2", "--project", "p2", "--json")
+	_ = requireSuccess[core.ProfileDetail](t, code, stdout, stderr)
+
+	code, stdout, stderr = runCLI(t, "memory", "create", "--title", "M1", "--scope", "team", "--project", "p1", "--json")
+	memory1 := requireSuccess[core.Detail[core.Memory]](t, code, stdout, stderr)
+	if !linkedTo(memory1.Links, p1.ID) {
+		t.Fatalf("memory create links = %+v, want link to p1", memory1.Links)
+	}
+	code, stdout, stderr = runCLI(t, "memory", "create", "--title", "M2", "--scope", "workspace", "--project", "p2", "--json")
+	_ = requireSuccess[core.Detail[core.Memory]](t, code, stdout, stderr)
+
+	for _, tc := range []struct {
+		command string
+		p1Key   string
+		p2Key   string
+	}{
+		{"wiki", "WIKI-001", "WIKI-002"},
+		{"skill", "SKILL-001", "SKILL-002"},
+		{"profile", "PROFILE-001", "PROFILE-002"},
+		{"memory", "MEMORY-001", "MEMORY-002"},
+	} {
+		code, stdout, stderr = runCLI(t, tc.command, "list", "--project", "p1", "--json")
+		page := requireSuccess[core.Page[core.Object]](t, code, stdout, stderr)
+		if page.Total != 1 || len(page.Items) != 1 || page.Items[0].Key != tc.p1Key {
+			t.Fatalf("%s list --project p1 = %+v, want %s", tc.command, page, tc.p1Key)
+		}
+
+		code, stdout, stderr = runCLI(t, tc.command, "list", "--project", "p2", "--json")
+		page = requireSuccess[core.Page[core.Object]](t, code, stdout, stderr)
+		if page.Total != 1 || len(page.Items) != 1 || page.Items[0].Key != tc.p2Key {
+			t.Fatalf("%s list --project p2 = %+v, want %s", tc.command, page, tc.p2Key)
+		}
+	}
+
+	code, stdout, stderr = runCLI(t, "memory", "list", "--project", "p1", "--scope", "team", "--json")
+	scoped := requireSuccess[core.Page[core.Object]](t, code, stdout, stderr)
+	if scoped.Total != 1 || scoped.Items[0].Key != "MEMORY-001" {
+		t.Fatalf("memory list --scope team = %+v, want MEMORY-001", scoped)
+	}
+	code, stdout, stderr = runCLI(t, "memory", "list", "--project", "p1", "--scope", "workspace", "--json")
+	scoped = requireSuccess[core.Page[core.Object]](t, code, stdout, stderr)
+	if scoped.Total != 0 {
+		t.Fatalf("memory list --scope workspace total = %d, want 0", scoped.Total)
+	}
+
+	code, stdout, _ = runCLI(t, "wiki", "create", "w3", "--title", "W3", "--project", "missing", "--json")
+	if code != 3 {
+		t.Fatalf("wiki create with missing project exit = %d, want 3", code)
+	}
+	if resp := decodeResponse[struct{}](t, stdout); resp.Error == nil || resp.Error.Code != "NOT_FOUND" {
+		t.Fatalf("wiki create with missing project error = %+v, want NOT_FOUND", resp.Error)
+	}
+	code, stdout, stderr = runCLI(t, "wiki", "list", "--json")
+	wikis := requireSuccess[core.Page[core.Object]](t, code, stdout, stderr)
+	if wikis.Total != 2 {
+		t.Fatalf("wiki total after failed create = %d, want 2", wikis.Total)
+	}
+}

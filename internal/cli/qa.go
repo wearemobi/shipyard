@@ -100,6 +100,10 @@ func newTestcaseListCmd(rt *runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if trimmedMode := strings.TrimSpace(mode); trimmedMode != "" {
+				modeValue := core.TestcaseMode(trimmedMode)
+				filter.Mode = &modeValue
+			}
 
 			page, err := app.ListTestcases(cmd.Context(), filter)
 			if err != nil {
@@ -107,18 +111,6 @@ func newTestcaseListCmd(rt *runtime) *cobra.Command {
 			}
 			if page.Items == nil {
 				page.Items = []core.Testcase{}
-			}
-
-			modeFilter := strings.TrimSpace(mode)
-			if modeFilter != "" {
-				filtered := make([]core.Testcase, 0, len(page.Items))
-				for _, item := range page.Items {
-					if string(item.Mode) == modeFilter {
-						filtered = append(filtered, item)
-					}
-				}
-				page.Items = filtered
-				page.Total = len(filtered)
 			}
 
 			if rt.jsonMode {

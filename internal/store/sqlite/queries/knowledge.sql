@@ -26,7 +26,13 @@ WHERE o.archived_at IS NULL
   AND (sqlc.narg('status') IS NULL OR o.status = sqlc.narg('status'))
   AND (sqlc.narg('namespace') IS NULL OR o.namespace = sqlc.narg('namespace'))
   AND (sqlc.narg('release') IS NULL OR o.release = sqlc.narg('release'))
-  AND (sqlc.narg('assignee') IS NULL OR o.assignee = sqlc.narg('assignee'));
+  AND (sqlc.narg('assignee') IS NULL OR o.assignee = sqlc.narg('assignee'))
+  AND (sqlc.narg('project_id') IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = sqlc.narg('project_id')
+          AND l.link_type = 'links_to'
+  ));
 
 -- name: InsertWiki :exec
 INSERT INTO wikis (oid, slug)
@@ -60,7 +66,13 @@ WHERE o.archived_at IS NULL
   AND (sqlc.narg('status') IS NULL OR o.status = sqlc.narg('status'))
   AND (sqlc.narg('namespace') IS NULL OR o.namespace = sqlc.narg('namespace'))
   AND (sqlc.narg('release') IS NULL OR o.release = sqlc.narg('release'))
-  AND (sqlc.narg('assignee') IS NULL OR o.assignee = sqlc.narg('assignee'));
+  AND (sqlc.narg('assignee') IS NULL OR o.assignee = sqlc.narg('assignee'))
+  AND (sqlc.narg('project_id') IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = sqlc.narg('project_id')
+          AND l.link_type = 'links_to'
+  ));
 
 -- name: InsertSkill :exec
 INSERT INTO skills (oid, slug)
@@ -94,7 +106,13 @@ WHERE o.archived_at IS NULL
   AND (sqlc.narg('status') IS NULL OR o.status = sqlc.narg('status'))
   AND (sqlc.narg('namespace') IS NULL OR o.namespace = sqlc.narg('namespace'))
   AND (sqlc.narg('release') IS NULL OR o.release = sqlc.narg('release'))
-  AND (sqlc.narg('assignee') IS NULL OR o.assignee = sqlc.narg('assignee'));
+  AND (sqlc.narg('assignee') IS NULL OR o.assignee = sqlc.narg('assignee'))
+  AND (sqlc.narg('project_id') IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = sqlc.narg('project_id')
+          AND l.link_type = 'links_to'
+  ));
 
 -- name: InsertProfile :exec
 INSERT INTO profiles (oid, slug, role)
@@ -148,6 +166,12 @@ WHERE o.archived_at IS NULL
   AND (sqlc.narg('namespace') IS NULL OR o.namespace = sqlc.narg('namespace'))
   AND (sqlc.narg('release') IS NULL OR o.release = sqlc.narg('release'))
   AND (sqlc.narg('assignee') IS NULL OR o.assignee = sqlc.narg('assignee'))
+  AND (sqlc.narg('project_id') IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = sqlc.narg('project_id')
+          AND l.link_type = 'links_to'
+  ))
   AND (sqlc.narg('scope') IS NULL OR m.scope = sqlc.narg('scope'));
 
 -- name: InsertMemory :exec
