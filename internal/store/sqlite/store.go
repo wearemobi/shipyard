@@ -94,7 +94,7 @@ func Open(ctx context.Context, dbPath string) (*Store, error) {
 	return &Store{
 		db:     db,
 		path:   absolutePath,
-		reader: &reader{q: sqlcdb.New(db)},
+		reader: &reader{q: sqlcdb.New(db), db: db},
 	}, nil
 }
 
@@ -175,7 +175,7 @@ func (s *Store) Write(ctx context.Context, fn func(tx core.Transaction) error) (
 	}()
 
 	queries := sqlcdb.New(tx)
-	txStore := &txStore{reader: &reader{q: queries}}
+	txStore := &txStore{reader: &reader{q: queries, db: tx}}
 	if err := fn(txStore); err != nil {
 		return err
 	}
@@ -232,9 +232,16 @@ func (s *Store) Backup(ctx context.Context, destPath string) error {
 	return nil
 }
 
+// queryContextor is the subset of *sql.DB and *sql.Tx needed for queries that
+// sqlc cannot express (SQLite pseudo-column rowid in a SELECT list).
+type queryContextor interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 // reader agrupa las consultas de solo lectura compartidas por Store y txStore.
 type reader struct {
-	q *sqlcdb.Queries
+	q  *sqlcdb.Queries
+	db queryContextor
 }
 
 func (r *reader) IsValidStatus(ctx context.Context, objectType core.ObjectType, status string) (bool, error) {
@@ -528,36 +535,85 @@ func (r *reader) SearchObjects(ctx context.Context, query string, filter core.Li
 	return paginate(objects, filter.Limit, filter.Offset), nil
 }
 
-func (r *reader) ListActivity(ctx context.Context, oid *string, limit int) ([]core.Activity, error) {
+const listActivitySQL = `
+SELECT activity_log.id, activity_log.oid, activity_log.actor, activity_log.action,
+       activity_log.field, activity_log.old_val, activity_log.new_val,
+       activity_log.summary, activity_log.created_at,
+       o.key AS object_key,
+       activity_log.rowid AS seq
+FROM activity_log
+LEFT JOIN objects o ON o.id = activity_log.oid
+WHERE (?1 IS NULL OR activity_log.oid = ?1)
+ORDER BY activity_log.created_at DESC, activity_log.rowid DESC
+LIMIT ?2`
+
+func (r *reader) ListActivity(ctx context.Context, oid *string, limit int) (activities []core.Activity, err error) {
 	if limit <= 0 {
 		limit = defaultPageLimit
 	}
 	if limit > maxPageLimit {
 		limit = maxPageLimit
 	}
+	if r.db == nil {
+		return nil, fmt.Errorf("list activity: query executor is unavailable: %w", core.ErrInvalidInput)
+	}
 
-	rows, err := r.q.ListActivity(ctx, sqlcdb.ListActivityParams{
-		Oid:   optionalString(oid),
-		Limit: int64(limit),
-	})
+	rows, err := r.db.QueryContext(ctx, listActivitySQL, optionalString(oid), int64(limit))
 	if err != nil {
 		return nil, fmt.Errorf("list activity: %w", mapError(err))
 	}
+	defer func() {
+		if closeErr := rows.Close(); closeErr != nil && err == nil {
+			err = fmt.Errorf("close activity rows: %w", closeErr)
+		}
+	}()
 
-	activities := make([]core.Activity, 0, len(rows))
-	for _, row := range rows {
+	activities = make([]core.Activity, 0, limit)
+	for rows.Next() {
+		var (
+			id        string
+			seq       int64
+			oidValue  sql.NullString
+			actor     string
+			action    string
+			field     sql.NullString
+			oldVal    sql.NullString
+			newVal    sql.NullString
+			summary   sql.NullString
+			createdAt string
+			objectKey sql.NullString
+		)
+		if err := rows.Scan(
+			&id,
+			&oidValue,
+			&actor,
+			&action,
+			&field,
+			&oldVal,
+			&newVal,
+			&summary,
+			&createdAt,
+			&objectKey,
+			&seq,
+		); err != nil {
+			return nil, fmt.Errorf("scan activity: %w", err)
+		}
 		activities = append(activities, core.Activity{
-			ID:        row.ID,
-			OID:       nullStringPointer(row.Oid),
-			ObjectKey: nullStringPointer(row.ObjectKey),
-			Actor:     row.Actor,
-			Action:    row.Action,
-			Field:     nullStringPointer(row.Field),
-			OldVal:    nullStringPointer(row.OldVal),
-			NewVal:    nullStringPointer(row.NewVal),
-			Summary:   nullStringPointer(row.Summary),
-			CreatedAt: row.CreatedAt,
+			ID:        id,
+			Seq:       seq,
+			OID:       nullStringPointer(oidValue),
+			ObjectKey: nullStringPointer(objectKey),
+			Actor:     actor,
+			Action:    action,
+			Field:     nullStringPointer(field),
+			OldVal:    nullStringPointer(oldVal),
+			NewVal:    nullStringPointer(newVal),
+			Summary:   nullStringPointer(summary),
+			CreatedAt: createdAt,
 		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate activity: %w", mapError(err))
 	}
 	return activities, nil
 }
