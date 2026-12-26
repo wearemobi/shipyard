@@ -1,7 +1,7 @@
 ---
 type: report
 sprint: "SPRINT-009"
-generated_at: "2026-12-26T19:39:59.267606259Z"
+generated_at: "2026-12-26T22:21:43.482135828Z"
 ---
 
 # ShipYard Report — SPRINT-009 v0.5.2 — Correctness & hygiene
@@ -57,6 +57,8 @@ Totals: 1 runs, 3 passed, 0 failed, 0 skipped
 
 | TIME | KEY | ACTION | FIELD | SUMMARY |
 |---|---|---|---|---|
+| 2026-12-26T22:21:43.465091207Z | SPRINT-009 | update | acceptance |  |
+| 2026-12-26T22:21:43.465091207Z | SPRINT-009 | update | status |  |
 | 2026-12-26T19:39:54.932335198Z | ISSUE-032 | update | status |  |
 | 2026-12-26T19:39:54.924332422Z | ISSUE-031 | update | status |  |
 | 2026-12-26T19:39:54.916131452Z | ISSUE-030 | update | status |  |
@@ -70,11 +72,9 @@ Totals: 1 runs, 3 passed, 0 failed, 0 skipped
 | 2026-12-26T19:31:51.28650028Z | SPEC-020 | update | status |  |
 | 2026-12-26T19:31:46.434327738Z | TASK-021 | update | external_ref |  |
 | 2026-12-26T19:31:46.434327738Z | TASK-021 | update | status |  |
-| 2026-12-26T19:13:00.056886562Z | TASK-020 | update | status |  |
 | 2026-12-26T19:13:00.056886562Z | TASK-020 | update | external_ref |  |
+| 2026-12-26T19:13:00.056886562Z | TASK-020 | update | status |  |
 | 2026-12-26T17:55:53.811165295Z | TASK-022 | update | external_ref |  |
 | 2026-12-26T17:55:53.811165295Z | TASK-022 | update | status |  |
 | 2026-12-26T17:54:24.008484324Z | SPEC-022 | update | status |  |
-| 2026-12-26T17:54:23.999549399Z | TASK-022 | update | status |  |
-| 2026-12-26T17:54:23.991948487Z | TASK-022 | claim | assignee | TASK-022 claimed by franky |
 
