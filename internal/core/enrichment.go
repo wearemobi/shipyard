@@ -30,10 +30,9 @@ type AddCommentInput struct {
 	Body      string
 }
 
-const (
-	commentSequenceType ObjectType = "comment"
-	maxTagNameLength               = 64
-)
+const commentSequenceType ObjectType = "comment"
+
+const maxTagNameLength = 64
 
 // NormalizeTagName trims, lowercases and validates a plain tag label.
 func NormalizeTagName(raw string) (string, error) {

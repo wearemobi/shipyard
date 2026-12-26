@@ -17,12 +17,12 @@ type ReportInput struct {
 
 // ReportSummary aggregates object counts for the report scope.
 type ReportSummary struct {
-	Total          int            `json:"total"`
-	ByType         map[string]int `json:"by_type"`
-	ByStatus       map[string]int `json:"by_status"`
-	TerminalPct    float64        `json:"terminal_pct"`
-	TerminalCount  int            `json:"terminal_count"`
-	NonTerminal    int            `json:"non_terminal_count"`
+	Total         int            `json:"total"`
+	ByType        map[string]int `json:"by_type"`
+	ByStatus      map[string]int `json:"by_status"`
+	TerminalPct   float64        `json:"terminal_pct"`
+	TerminalCount int            `json:"terminal_count"`
+	NonTerminal   int            `json:"non_terminal_count"`
 }
 
 // FlowMetrics captures lead/cycle time averages in hours.

@@ -65,7 +65,7 @@ func TestCLIEnrichmentFlow(t *testing.T) {
 
 	code, stdout, stderr = runCLI(t, "tag", "add", "ISSUE-001", "bad tag", "--json")
 	if code != 2 {
-		t.Fatalf("invalid tag exit = %d, want 2", code)
+		t.Fatalf("invalid tag exit = %d (stderr: %s), want 2", code, stderr)
 	}
 	if resp := decodeResponse[struct{}](t, stdout); resp.Error == nil || resp.Error.Code != "INVALID_INPUT" {
 		t.Fatalf("invalid tag response = %+v", resp.Error)
@@ -73,7 +73,7 @@ func TestCLIEnrichmentFlow(t *testing.T) {
 
 	code, stdout, stderr = runCLI(t, "tag", "remove", "ISSUE-001", "missing", "--json")
 	if code != 3 {
-		t.Fatalf("missing tag remove exit = %d, want 3", code)
+		t.Fatalf("missing tag remove exit = %d (stderr: %s), want 3", code, stderr)
 	}
 	if resp := decodeResponse[struct{}](t, stdout); resp.Error == nil || resp.Error.Code != "NOT_FOUND" {
 		t.Fatalf("missing tag remove response = %+v", resp.Error)
