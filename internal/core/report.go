@@ -380,7 +380,7 @@ func (a *App) buildRecentActivity(ctx context.Context, sprint *Sprint, project *
 
 	sort.Slice(merged, func(i, j int) bool {
 		if merged[i].CreatedAt == merged[j].CreatedAt {
-			return merged[i].ID > merged[j].ID
+			return merged[i].Seq > merged[j].Seq
 		}
 		return merged[i].CreatedAt > merged[j].CreatedAt
 	})

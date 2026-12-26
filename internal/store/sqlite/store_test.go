@@ -705,6 +705,51 @@ func TestListActivityIncludesObjectKey(t *testing.T) {
 	}
 }
 
+func TestListActivityDeterministicSameTimestampTieBreak(t *testing.T) {
+	t.Parallel()
+
+	store := openTestStore(t)
+	seedUser(t, store, "alice")
+	ctx := t.Context()
+
+	err := store.Write(ctx, func(tx core.Transaction) error {
+		for _, id := range []string{"act-a", "act-c", "act-b"} {
+			if err := tx.InsertActivity(ctx, core.Activity{
+				ID:        id,
+				Actor:     "alice",
+				Action:    "update",
+				CreatedAt: testTimestamp,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("InsertActivity() error = %v", err)
+	}
+
+	activities, err := store.ListActivity(ctx, nil, 10)
+	if err != nil {
+		t.Fatalf("ListActivity() error = %v", err)
+	}
+	want := []string{"act-b", "act-c", "act-a"}
+	if len(activities) != len(want) {
+		t.Fatalf("len(activities) = %d, want %d", len(activities), len(want))
+	}
+	for i, id := range want {
+		if activities[i].ID != id {
+			t.Fatalf("activities[%d].ID = %q, want %q", i, activities[i].ID, id)
+		}
+		if activities[i].Seq <= 0 {
+			t.Fatalf("activities[%d].Seq = %d, want > 0", i, activities[i].Seq)
+		}
+		if i > 0 && activities[i].Seq >= activities[i-1].Seq {
+			t.Fatalf("activities[%d].Seq = %d, want < %d", i, activities[i].Seq, activities[i-1].Seq)
+		}
+	}
+}
+
 func TestListValidStatuses(t *testing.T) {
 	t.Parallel()
 

@@ -267,3 +267,42 @@ func TestBuildReportRequiresScope(t *testing.T) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
 	}
 }
+
+func TestBuildReportRecentActivityDeterministicTieBreak(t *testing.T) {
+	ctx := context.Background()
+	store := newStore(t)
+	app := newApp(t, store, "alice")
+	project := mustCreateProject(t, app)
+
+	const tieTimestamp = "2099-01-01T00:00:00Z"
+	projectOID := project.ID
+	err := store.Write(ctx, func(tx core.Transaction) error {
+		for _, id := range []string{"act-a", "act-c", "act-b"} {
+			if err := tx.InsertActivity(ctx, core.Activity{
+				ID:        id,
+				OID:       &projectOID,
+				Actor:     "alice",
+				Action:    "update",
+				Field:     ptr("status"),
+				NewVal:    ptr("active"),
+				CreatedAt: tieTimestamp,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	mustNoError(t, err, "seed tie activities")
+
+	report, err := app.BuildReport(ctx, core.ReportInput{ProjectRef: project.Slug})
+	mustNoError(t, err, "build report")
+	if len(report.RecentActivity) < 3 {
+		t.Fatalf("recent activity = %+v, want at least 3 entries", report.RecentActivity)
+	}
+	want := []string{"act-b", "act-c", "act-a"}
+	for i, id := range want {
+		if report.RecentActivity[i].ID != id {
+			t.Fatalf("recent activity[%d].ID = %q, want %q", i, report.RecentActivity[i].ID, id)
+		}
+	}
+}

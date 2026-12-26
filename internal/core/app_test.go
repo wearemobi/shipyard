@@ -818,3 +818,56 @@ func TestInvalidStatusErrorIncludesValidStatuses(t *testing.T) {
 		t.Fatalf("expected error to list valid issue statuses, got %v", err)
 	}
 }
+
+func TestActivityOrderDeterministicOnMultiFieldUpdate(t *testing.T) {
+	ctx := context.Background()
+	store := newStore(t)
+	app := newApp(t, store, "alice")
+
+	project := mustCreateProject(t, app)
+	issue, err := app.CreateIssue(ctx, core.CreateIssueInput{
+		ProjectRef: project.Key,
+		IssueType:  core.IssueFeature,
+		Title:      "Original title",
+		Body:       ptr("v1"),
+	})
+	mustNoError(t, err, "create issue")
+
+	_, err = app.UpdateObject(ctx, core.UpdateObjectInput{
+		Key:    issue.Item.Key,
+		Title:  ptr("Updated title"),
+		Status: ptr("open"),
+		Body:   ptr("v2"),
+	})
+	mustNoError(t, err, "update issue with multiple fields")
+
+	key := issue.Item.Key
+	firstLog, err := app.Log(ctx, &key, 100)
+	mustNoError(t, err, "log first read")
+	secondLog, err := app.Log(ctx, &key, 100)
+	mustNoError(t, err, "log second read")
+
+	var fields []string
+	for _, activity := range firstLog {
+		if activity.Action == "update" && activity.Field != nil {
+			fields = append(fields, *activity.Field)
+		}
+	}
+	want := []string{"body", "status", "title"}
+	if len(fields) != len(want) {
+		t.Fatalf("update fields = %v, want %v", fields, want)
+	}
+	for i, field := range want {
+		if fields[i] != field {
+			t.Fatalf("update fields = %v, want %v", fields, want)
+		}
+	}
+	if len(firstLog) != len(secondLog) {
+		t.Fatalf("log lengths differ: %d vs %d", len(firstLog), len(secondLog))
+	}
+	for i := range firstLog {
+		if firstLog[i].ID != secondLog[i].ID {
+			t.Fatalf("log order differs at %d: %s vs %s", i, firstLog[i].ID, secondLog[i].ID)
+		}
+	}
+}

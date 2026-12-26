@@ -336,3 +336,65 @@ func TestCLILogLimitFlag(t *testing.T) {
 		t.Fatalf("expected INVALID_INPUT negative limit response, got %s", stdout)
 	}
 }
+
+func TestCLILogDeterministicMultiFieldOrder(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	if code, _, stderr := runCLI(t, "init", "--user", "alice"); code != 0 {
+		t.Fatalf("init workspace: exit %d (stderr: %s)", code, stderr)
+	}
+	if code, _, stderr := runCLI(t, "project", "create", "acme-web", "--name", "Acme Web"); code != 0 {
+		t.Fatalf("create project: exit %d (stderr: %s)", code, stderr)
+	}
+	if code, _, stderr := runCLI(t,
+		"issue", "create",
+		"--project", "acme-web",
+		"--type", "feature",
+		"--title", "Original title",
+		"--body", "v1",
+	); code != 0 {
+		t.Fatalf("create issue: exit %d (stderr: %s)", code, stderr)
+	}
+	if code, _, stderr := runCLI(t,
+		"issue", "update", "ISSUE-001",
+		"--title", "Updated title",
+		"--status", "open",
+		"--body", "v2",
+	); code != 0 {
+		t.Fatalf("update issue: exit %d (stderr: %s)", code, stderr)
+	}
+
+	code, firstRaw, stderr := runCLI(t, "log", "ISSUE-001", "--json")
+	first := requireSuccess[[]core.Activity](t, code, firstRaw, stderr)
+	code, secondRaw, stderr := runCLI(t, "log", "ISSUE-001", "--json")
+	second := requireSuccess[[]core.Activity](t, code, secondRaw, stderr)
+
+	if strings.Contains(firstRaw, `"seq"`) {
+		t.Fatalf("log JSON must not expose internal seq field: %s", firstRaw)
+	}
+	if len(first) != len(second) {
+		t.Fatalf("log lengths differ: %d vs %d", len(first), len(second))
+	}
+	for i := range first {
+		if first[i].ID != second[i].ID {
+			t.Fatalf("log order differs at %d: %s vs %s", i, first[i].ID, second[i].ID)
+		}
+	}
+
+	var fields []string
+	for _, activity := range first {
+		if activity.Action == "update" && activity.Field != nil {
+			fields = append(fields, *activity.Field)
+		}
+	}
+	want := []string{"body", "status", "title"}
+	if len(fields) != len(want) {
+		t.Fatalf("update fields = %v, want %v", fields, want)
+	}
+	for i, field := range want {
+		if fields[i] != field {
+			t.Fatalf("update fields = %v, want %v", fields, want)
+		}
+	}
+}

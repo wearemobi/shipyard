@@ -12,5 +12,5 @@ SELECT activity_log.id, activity_log.oid, activity_log.actor, activity_log.actio
 FROM activity_log
 LEFT JOIN objects o ON o.id = activity_log.oid
 WHERE (sqlc.narg('oid') IS NULL OR activity_log.oid = sqlc.narg('oid'))
-ORDER BY activity_log.created_at DESC, activity_log.id DESC
+ORDER BY activity_log.created_at DESC, activity_log.rowid DESC
 LIMIT sqlc.arg('limit');

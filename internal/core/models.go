@@ -266,6 +266,7 @@ type Link struct {
 
 type Activity struct {
 	ID        string  `json:"id"`
+	Seq       int64   `json:"-"`
 	OID       *string `json:"oid,omitempty"`
 	ObjectKey *string `json:"object_key,omitempty"`
 	Actor     string  `json:"actor"`
