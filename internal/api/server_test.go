@@ -372,6 +372,14 @@ func TestServerWorkResourcesFlow(t *testing.T) {
 	if expanded.Item.Key != "ISSUE-001" || len(expanded.LinkedObjects) == 0 {
 		t.Fatalf("expanded = %+v", expanded)
 	}
+	objectDetail := requireSuccess[core.Detail[core.Object]](
+		t,
+		doRequest(t, handler, "GET", "/api/v1/objects/ISSUE-001?version=1", nil, nil),
+		http.StatusOK,
+	)
+	if objectDetail.Item.Key != "ISSUE-001" || objectDetail.Content == nil || objectDetail.Content.Version != 1 {
+		t.Fatalf("object detail = %+v content=%+v", objectDetail.Item, objectDetail.Content)
+	}
 	link := requireSuccess[core.Link](
 		t,
 		doRequest(t, handler, "POST", "/api/v1/objects/ISSUE-001/links", map[string]any{

@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/wearemobi/shipyard/internal/core"
+	"github.com/wearemobi/shipyard/internal/remotehttp"
 	"github.com/wearemobi/shipyard/internal/store/sqlite"
 )
 
@@ -20,7 +21,7 @@ type runtime struct {
 	user      string
 	actor     string
 	remote    string
-	app       *core.App
+	app       application
 	store     core.Store
 	args      []string
 	stdin     io.Reader
@@ -151,7 +152,14 @@ func prepare(cmd *cobra.Command, rt *runtime) error {
 	}
 
 	if reference := core.ResolveRemote(rt.remote, ws); reference != "" {
-		return rt.runRemote(cmd, ws, reference)
+		target, err := core.ParseRemoteTarget(reference)
+		if err != nil {
+			return fmt.Errorf("resolve remote target: %w", err)
+		}
+		if target.Scheme == core.RemoteSchemeSSH {
+			return rt.runRemote(cmd, ws, reference)
+		}
+		return rt.openRemoteHTTP(ws, target)
 	}
 	if wsErr != nil {
 		return fmt.Errorf("load workspace: %w", wsErr)
@@ -187,8 +195,24 @@ func (rt *runtime) openWorkspace(cmd *cobra.Command, ws *core.Workspace) error {
 	return nil
 }
 
-// application returns the initialized core app or a programming-error guard.
-func (rt *runtime) application() (*core.App, error) {
+// openRemoteHTTP builds the HTTP transport client for an http(s) remote
+// workspace without opening a local SQLite database.
+func (rt *runtime) openRemoteHTTP(ws *core.Workspace, target core.RemoteTarget) error {
+	user := core.ResolveUser(rt.user, ws)
+	if strings.TrimSpace(user) == "" {
+		return fmt.Errorf("resolve acting user: pass --user or set SY_USER: %w", core.ErrInvalidInput)
+	}
+	rt.actor = user
+	client, err := remotehttp.New(target, user)
+	if err != nil {
+		return fmt.Errorf("build http remote client: %w", err)
+	}
+	rt.app = client
+	return nil
+}
+
+// application returns the initialized application or a programming-error guard.
+func (rt *runtime) application() (application, error) {
 	if rt.app == nil {
 		return nil, errors.New("core app is not initialized")
 	}

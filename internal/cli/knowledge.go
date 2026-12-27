@@ -949,7 +949,7 @@ func newMemoryUpdateCmd(rt *runtime) *cobra.Command {
 	return cmd
 }
 
-func newKnowledgeListFilter(ctx context.Context, app *core.App, project, status string) (core.ListFilter, error) {
+func newKnowledgeListFilter(ctx context.Context, app application, project, status string) (core.ListFilter, error) {
 	filter := core.ListFilter{Status: optionalFlag(status)}
 	if ref := strings.TrimSpace(project); ref != "" {
 		resolved, err := app.GetProject(ctx, ref)

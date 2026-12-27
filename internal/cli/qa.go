@@ -736,7 +736,7 @@ func newTestrunCompleteCmd(rt *runtime) *cobra.Command {
 	return cmd
 }
 
-func newQAListFilter(ctx context.Context, app *core.App, project, status string) (core.ListFilter, error) {
+func newQAListFilter(ctx context.Context, app application, project, status string) (core.ListFilter, error) {
 	filter := core.ListFilter{
 		Status: optionalFlag(status),
 	}
@@ -750,7 +750,7 @@ func newQAListFilter(ctx context.Context, app *core.App, project, status string)
 	return filter, nil
 }
 
-func newTestrunFilter(cmd *cobra.Command, app *core.App, sprint, suite, release, status string) (core.TestrunFilter, error) {
+func newTestrunFilter(cmd *cobra.Command, app application, sprint, suite, release, status string) (core.TestrunFilter, error) {
 	filter := core.TestrunFilter{
 		Release: optionalFlag(release),
 	}
