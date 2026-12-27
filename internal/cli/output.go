@@ -11,20 +11,14 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/wearemobi/shipyard/internal/core"
+	"github.com/wearemobi/shipyard/internal/wire"
 )
 
 // Response es el envelope estable que consumen scripts y agentes con --json.
-type Response[T any] struct {
-	OK    bool       `json:"ok"`
-	Data  *T         `json:"data,omitempty"`
-	Error *ErrorBody `json:"error,omitempty"`
-}
+type Response[T any] = wire.Response[T]
 
 // ErrorBody describe un fallo con su código estable y su mensaje legible.
-type ErrorBody struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
+type ErrorBody = wire.ErrorBody
 
 // ExitCode mapea de forma determinista los errores de core a exit codes.
 func ExitCode(err error) int {
@@ -46,22 +40,7 @@ func ExitCode(err error) int {
 
 // errorCode devuelve el código JSON asociado al error.
 func errorCode(err error) string {
-	switch {
-	case err == nil:
-		return ""
-	case errors.Is(err, core.ErrInvalidInput):
-		return "INVALID_INPUT"
-	case errors.Is(err, core.ErrNoWorkspace):
-		return "NO_WORKSPACE"
-	case errors.Is(err, core.ErrNotFound):
-		return "NOT_FOUND"
-	case errors.Is(err, core.ErrConflict):
-		return "CONFLICT"
-	case errors.Is(err, core.ErrLocked):
-		return "LOCKED"
-	default:
-		return "INTERNAL"
-	}
+	return wire.ErrorCode(err)
 }
 
 // writeResponse emite el envelope de éxito con el payload indicado.

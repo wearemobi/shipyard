@@ -324,6 +324,57 @@ func TestEndToEndSDDFlow(t *testing.T) {
 	}
 }
 
+func TestListIssuesTypedFilters(t *testing.T) {
+	ctx := context.Background()
+	store := newStore(t)
+	app := newApp(t, store, "alice")
+
+	p1, err := app.CreateProject(ctx, core.CreateProjectInput{Slug: "p1", Title: "P1"})
+	mustNoError(t, err, "create p1")
+	p2, err := app.CreateProject(ctx, core.CreateProjectInput{Slug: "p2", Title: "P2"})
+	mustNoError(t, err, "create p2")
+	sprint, err := app.CreateSprint(ctx, core.CreateSprintInput{Title: "S1", Goal: "G1"})
+	mustNoError(t, err, "create sprint")
+
+	issue1, err := app.CreateIssue(ctx, core.CreateIssueInput{
+		ProjectRef: p1.Key,
+		IssueType:  core.IssueFeature,
+		Title:      "Feature one",
+		SprintKey:  ptr(sprint.Item.Key),
+	})
+	mustNoError(t, err, "create issue1")
+	_, err = app.CreateIssue(ctx, core.CreateIssueInput{
+		ProjectRef: p2.Key,
+		IssueType:  core.IssueBug,
+		Title:      "Bug two",
+	})
+	mustNoError(t, err, "create issue2")
+	_, err = app.AddTags(ctx, issue1.Item.Key, []string{"backend"})
+	mustNoError(t, err, "tag issue1")
+
+	page, err := app.ListIssues(ctx, core.ListFilter{ProjectID: &p1.ID})
+	mustNoError(t, err, "list issues by project")
+	if page.Total != 1 || len(page.Items) != 1 || page.Items[0].IssueType != core.IssueFeature {
+		t.Fatalf("project issues = %+v", page)
+	}
+	tag := "backend"
+	page, err = app.ListIssues(ctx, core.ListFilter{Tag: &tag})
+	mustNoError(t, err, "list issues by tag")
+	if page.Total != 1 || page.Items[0].Key != issue1.Item.Key {
+		t.Fatalf("tag issues = %+v", page)
+	}
+	page, err = app.ListIssues(ctx, core.ListFilter{SprintID: &sprint.Item.ID})
+	mustNoError(t, err, "list issues by sprint")
+	if page.Total != 1 || page.Items[0].Key != issue1.Item.Key {
+		t.Fatalf("sprint issues = %+v", page)
+	}
+	page, err = app.ListIssues(ctx, core.ListFilter{SortBy: "key", Limit: 1, Offset: 1})
+	mustNoError(t, err, "list issues paginated")
+	if page.Total != 2 || len(page.Items) != 1 || page.Items[0].Key != "ISSUE-002" {
+		t.Fatalf("paginated issues = %+v", page)
+	}
+}
+
 func TestProjectsAndSprintsPages(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)

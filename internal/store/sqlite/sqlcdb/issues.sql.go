@@ -76,6 +76,111 @@ func (q *Queries) InsertIssue(ctx context.Context, arg InsertIssueParams) error 
 	return err
 }
 
+const listIssues = `-- name: ListIssues :many
+SELECT o.id, o.type, o.key, o.title, o.namespace, o.status, o.release,
+       o.author, o.assignee, o.version, o.metadata, o.archived_at,
+       o.created_at, o.updated_at, i.issue_type
+FROM issues i
+JOIN objects o ON o.id = i.oid
+WHERE o.archived_at IS NULL
+  AND (?1 IS NULL OR o.status = ?1)
+  AND (?2 IS NULL OR o.namespace = ?2)
+  AND (?3 IS NULL OR o.release = ?3)
+  AND (?4 IS NULL OR o.assignee = ?4)
+  AND (?5 IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = ?5
+          AND l.link_type = 'links_to'
+  ))
+  AND (?6 IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = ?6
+          AND l.link_type = 'links_to'
+  ))
+  AND (?7 IS NULL OR EXISTS (
+        SELECT 1 FROM object_tags ot
+        JOIN tags t ON t.id = ot.tag_id
+        WHERE ot.oid = o.id AND t.name = ?7
+  ))
+`
+
+type ListIssuesParams struct {
+	Status    interface{}
+	Namespace interface{}
+	Release   interface{}
+	Assignee  interface{}
+	ProjectID interface{}
+	SprintID  interface{}
+	Tag       interface{}
+}
+
+type ListIssuesRow struct {
+	ID         string
+	Type       string
+	Key        string
+	Title      string
+	Namespace  sql.NullString
+	Status     string
+	Release    sql.NullString
+	Author     string
+	Assignee   sql.NullString
+	Version    int64
+	Metadata   sql.NullString
+	ArchivedAt sql.NullString
+	CreatedAt  string
+	UpdatedAt  string
+	IssueType  string
+}
+
+func (q *Queries) ListIssues(ctx context.Context, arg ListIssuesParams) ([]ListIssuesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listIssues,
+		arg.Status,
+		arg.Namespace,
+		arg.Release,
+		arg.Assignee,
+		arg.ProjectID,
+		arg.SprintID,
+		arg.Tag,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListIssuesRow{}
+	for rows.Next() {
+		var i ListIssuesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Type,
+			&i.Key,
+			&i.Title,
+			&i.Namespace,
+			&i.Status,
+			&i.Release,
+			&i.Author,
+			&i.Assignee,
+			&i.Version,
+			&i.Metadata,
+			&i.ArchivedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.IssueType,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateIssue = `-- name: UpdateIssue :execrows
 UPDATE issues
 SET issue_type = ?1
