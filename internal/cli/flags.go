@@ -44,7 +44,7 @@ func BindListFlags(cmd *cobra.Command, f *ListFlags) {
 }
 
 // ToFilter resuelve las referencias de Project/Sprint a IDs y construye el filtro.
-func (f ListFlags) ToFilter(ctx context.Context, app *core.App) (core.ListFilter, error) {
+func (f ListFlags) ToFilter(ctx context.Context, app application) (core.ListFilter, error) {
 	filter := core.ListFilter{
 		Status:    optionalFlag(f.Status),
 		Namespace: optionalFlag(f.Namespace),

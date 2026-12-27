@@ -144,6 +144,7 @@ func (s *Server) registerRoutes() {
 	mux.HandleFunc("GET /api/v1/sprints/{key}", s.handleGetSprint)
 	mux.HandleFunc("PATCH /api/v1/sprints/{key}", s.handlePatchSprint)
 
+	mux.HandleFunc("GET /api/v1/objects/{key}", s.handleObjectGet)
 	mux.HandleFunc("GET /api/v1/objects/{key}/log", s.handleObjectLog)
 	mux.HandleFunc("GET /api/v1/objects/{key}/expand", s.handleObjectExpand)
 	mux.HandleFunc("GET /api/v1/objects/{key}/links", s.handleObjectLinks)

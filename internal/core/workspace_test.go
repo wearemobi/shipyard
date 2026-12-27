@@ -158,32 +158,52 @@ func TestParseRemoteTarget(t *testing.T) {
 		{
 			name: "user and port",
 			raw:  "ssh://carlos@mac-mini:2222/Users/carlos/shipyard",
-			want: core.RemoteTarget{User: "carlos", Host: "mac-mini", Port: "2222", Path: "/Users/carlos/shipyard"},
+			want: core.RemoteTarget{Scheme: "ssh", User: "carlos", Host: "mac-mini", Port: "2222", Path: "/Users/carlos/shipyard"},
 		},
 		{
 			name: "host and path",
 			raw:  "ssh://mac-mini/srv/shipyard",
-			want: core.RemoteTarget{Host: "mac-mini", Path: "/srv/shipyard"},
+			want: core.RemoteTarget{Scheme: "ssh", Host: "mac-mini", Path: "/srv/shipyard"},
 		},
 		{
 			name: "port only",
 			raw:  "ssh://mac-mini:2200/srv/shipyard",
-			want: core.RemoteTarget{Host: "mac-mini", Port: "2200", Path: "/srv/shipyard"},
+			want: core.RemoteTarget{Scheme: "ssh", Host: "mac-mini", Port: "2200", Path: "/srv/shipyard"},
 		},
 		{
 			name: "user only",
 			raw:  "ssh://carlos@mac-mini/srv/shipyard",
-			want: core.RemoteTarget{User: "carlos", Host: "mac-mini", Path: "/srv/shipyard"},
+			want: core.RemoteTarget{Scheme: "ssh", User: "carlos", Host: "mac-mini", Path: "/srv/shipyard"},
 		},
 		{
 			name: "percent-encoded path",
 			raw:  "ssh://mac-mini/srv/my%20workspace",
-			want: core.RemoteTarget{Host: "mac-mini", Path: "/srv/my workspace"},
+			want: core.RemoteTarget{Scheme: "ssh", Host: "mac-mini", Path: "/srv/my workspace"},
 		},
 		{
 			name: "root path",
 			raw:  "ssh://mac-mini/",
-			want: core.RemoteTarget{Host: "mac-mini", Path: "/"},
+			want: core.RemoteTarget{Scheme: "ssh", Host: "mac-mini", Path: "/"},
+		},
+		{
+			name: "https with prefix",
+			raw:  "https://api.example.com:8443/shipyard",
+			want: core.RemoteTarget{Scheme: "https", Host: "api.example.com", Port: "8443", Path: "/shipyard"},
+		},
+		{
+			name: "https canonical trailing slash",
+			raw:  "https://api.example.com/",
+			want: core.RemoteTarget{Scheme: "https", Host: "api.example.com", Path: ""},
+		},
+		{
+			name: "http loopback",
+			raw:  "http://localhost:8080",
+			want: core.RemoteTarget{Scheme: "http", Host: "localhost", Port: "8080", Path: ""},
+		},
+		{
+			name: "http 127 loopback",
+			raw:  "http://127.0.0.1:8080/ws",
+			want: core.RemoteTarget{Scheme: "http", Host: "127.0.0.1", Port: "8080", Path: "/ws"},
 		},
 	}
 
@@ -209,7 +229,12 @@ func TestParseRemoteTargetRejectsUnsafeInput(t *testing.T) {
 		"",
 		"   ",
 		"http://mac-mini/srv/shipyard",
-		"https://mac-mini/srv/shipyard",
+		"http://192.168.1.10:8080",
+		"https://api.example.com/ws?branch=main",
+		"https://api.example.com/ws#frag",
+		"https://user:secret@api.example.com",
+		"https://",
+		"ftp://api.example.com/ws",
 		"/srv/shipyard",
 		"ssh://",
 		"ssh:///srv/shipyard",
@@ -315,11 +340,23 @@ func TestInitRemoteWorkspaceWritesConfigOnly(t *testing.T) {
 	}
 
 	other := t.TempDir()
-	if _, err := core.InitRemoteWorkspace(other, "alice", "https://example.com/ws"); !errors.Is(err, core.ErrInvalidInput) {
+	if _, err := core.InitRemoteWorkspace(other, "alice", "http://example.com/ws"); !errors.Is(err, core.ErrInvalidInput) {
 		t.Errorf("InitRemoteWorkspace(invalid target) error = %v, want ErrInvalidInput", err)
 	}
 	if _, err := os.Stat(filepath.Join(other, ".shipyard")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("Stat(.shipyard) error = %v, want os.ErrNotExist after an invalid target", err)
+	}
+
+	httpsRoot := t.TempDir()
+	httpsWorkspace, err := core.InitRemoteWorkspace(httpsRoot, "alice", "https://api.example.com/api")
+	if err != nil {
+		t.Fatalf("InitRemoteWorkspace(https) error = %v", err)
+	}
+	if httpsWorkspace.Remote != "https://api.example.com/api" {
+		t.Errorf("Remote = %q, want https canonical URL", httpsWorkspace.Remote)
+	}
+	if _, err := os.Stat(filepath.Join(httpsRoot, ".shipyard", "shipyard.db")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Stat(shipyard.db) error = %v, want os.ErrNotExist", err)
 	}
 }
 

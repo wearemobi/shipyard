@@ -137,7 +137,7 @@ func TestCLIInitRemoteCreatesConfigOnly(t *testing.T) {
 		local := t.TempDir()
 		t.Chdir(local)
 
-		code, stdout, _ := runCLI(t, "init", "--remote", "https://example.com/ws", "--user", "alice", "--json")
+		code, stdout, _ := runCLI(t, "init", "--remote", "ftp://example.com/ws", "--user", "alice", "--json")
 		if code != 2 {
 			t.Fatalf("expected exit code 2, got %d", code)
 		}
@@ -411,7 +411,8 @@ func TestCLIRemoteRejectsInvalidTarget(t *testing.T) {
 
 	for _, reference := range []string{
 		"http://host/ws",
-		"https://host/ws",
+		"https://host/ws?query=1",
+		"https://user:secret@host/ws",
 		"ssh://",
 		"ssh://host",
 		"ssh://-host/ws",

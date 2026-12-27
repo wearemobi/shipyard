@@ -18,6 +18,25 @@ type createLinkRequest struct {
 	DstKey   string        `json:"dst_key"`
 }
 
+func (s *Server) handleObjectGet(w http.ResponseWriter, r *http.Request) {
+	app, ok := s.requestApp(w, r)
+	if !ok {
+		return
+	}
+	version, err := optionalVersionFromQuery(r)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	detail, err := app.GetObject(r.Context(), r.PathValue("key"), version)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	setETag(w, detail.Item.Version)
+	writeData(w, http.StatusOK, *detail)
+}
+
 func (s *Server) handleObjectLog(w http.ResponseWriter, r *http.Request) {
 	app, ok := s.requestApp(w, r)
 	if !ok {

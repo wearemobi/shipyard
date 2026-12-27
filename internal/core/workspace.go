@@ -19,8 +19,14 @@ const (
 	configFileName   = "config.yaml"
 	databaseFileName = "shipyard.db"
 
-	// RemoteScheme is the only transport scheme supported for remote workspaces.
-	RemoteScheme = "ssh"
+	// RemoteSchemeSSH is the ssh:// transport for remote workspaces.
+	RemoteSchemeSSH = "ssh"
+	// RemoteSchemeHTTP is allowed only for loopback development servers.
+	RemoteSchemeHTTP = "http"
+	// RemoteSchemeHTTPS is the default HTTP API transport for remote hosts.
+	RemoteSchemeHTTPS = "https"
+	// RemoteScheme is kept for ssh:// backwards compatibility.
+	RemoteScheme = RemoteSchemeSSH
 
 	remoteMaxPort = 65535
 )
@@ -39,30 +45,42 @@ type workspaceConfig struct {
 	Remote string `yaml:"remote,omitempty"`
 }
 
-// RemoteTarget is a validated ssh:// destination for a remote workspace.
+// RemoteTarget is a validated ssh://, http:// or https:// destination for a
+// remote workspace.
 type RemoteTarget struct {
-	User string
-	Host string
-	Port string
-	Path string
+	Scheme string
+	User   string
+	Host   string
+	Port   string
+	Path   string
 }
 
-// ParseRemoteTarget parses and validates ssh://[user@]host[:port]/path.
-// Values that could break or inject into the ssh command line (control
-// characters, NUL bytes, leading dashes) are rejected with ErrInvalidInput.
+// ParseRemoteTarget parses and validates ssh://[user@]host[:port]/path and
+// http(s)://host[:port][/prefix] destinations. Values that could break or
+// inject into an ssh command line or HTTP URL (control characters, NUL bytes,
+// leading dashes, credentials, query/fragment) are rejected with ErrInvalidInput.
 func ParseRemoteTarget(raw string) (RemoteTarget, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return RemoteTarget{}, fmt.Errorf("parse remote: empty ssh:// URL: %w", ErrInvalidInput)
+		return RemoteTarget{}, fmt.Errorf("parse remote: empty remote URL: %w", ErrInvalidInput)
 	}
 
 	parsed, err := url.Parse(trimmed)
 	if err != nil {
-		return RemoteTarget{}, fmt.Errorf("parse remote %q: malformed ssh:// URL: %w: %v", trimmed, ErrInvalidInput, err)
+		return RemoteTarget{}, fmt.Errorf("parse remote %q: malformed URL: %w: %v", trimmed, ErrInvalidInput, err)
 	}
-	if !strings.EqualFold(parsed.Scheme, RemoteScheme) {
-		return RemoteTarget{}, fmt.Errorf("parse remote %q: unsupported scheme %q (want ssh://): %w", trimmed, parsed.Scheme, ErrInvalidInput)
+	scheme := strings.ToLower(parsed.Scheme)
+	switch scheme {
+	case RemoteSchemeSSH:
+		return parseSSHRemoteTarget(trimmed, parsed)
+	case RemoteSchemeHTTP, RemoteSchemeHTTPS:
+		return parseHTTPRemoteTarget(trimmed, parsed, scheme)
+	default:
+		return RemoteTarget{}, fmt.Errorf("parse remote %q: unsupported scheme %q (want ssh:// or http(s)://): %w", trimmed, parsed.Scheme, ErrInvalidInput)
 	}
+}
+
+func parseSSHRemoteTarget(trimmed string, parsed *url.URL) (RemoteTarget, error) {
 	if parsed.Opaque != "" || parsed.Host == "" {
 		return RemoteTarget{}, fmt.Errorf("parse remote %q: expected ssh://[user@]host[:port]/path: %w", trimmed, ErrInvalidInput)
 	}
@@ -71,9 +89,10 @@ func ParseRemoteTarget(raw string) (RemoteTarget, error) {
 	}
 
 	target := RemoteTarget{
-		Host: parsed.Hostname(),
-		Port: parsed.Port(),
-		Path: parsed.Path,
+		Scheme: RemoteSchemeSSH,
+		Host:   parsed.Hostname(),
+		Port:   parsed.Port(),
+		Path:   parsed.Path,
 	}
 	if parsed.User != nil {
 		if _, hasPassword := parsed.User.Password(); hasPassword {
@@ -104,13 +123,65 @@ func ParseRemoteTarget(raw string) (RemoteTarget, error) {
 	if err := validateRemotePort(target.Port); err != nil {
 		return RemoteTarget{}, fmt.Errorf("parse remote %q: %w", trimmed, err)
 	}
-
 	return target, nil
 }
 
-// String renders the target back into its canonical ssh:// URL.
+func parseHTTPRemoteTarget(trimmed string, parsed *url.URL, scheme string) (RemoteTarget, error) {
+	if parsed.Opaque != "" || parsed.Host == "" {
+		return RemoteTarget{}, fmt.Errorf("parse remote %q: expected %s://host[:port][/prefix]: %w", trimmed, scheme, ErrInvalidInput)
+	}
+	if parsed.RawQuery != "" || parsed.Fragment != "" {
+		return RemoteTarget{}, fmt.Errorf("parse remote %q: query and fragment are not supported: %w", trimmed, ErrInvalidInput)
+	}
+	if parsed.User != nil {
+		return RemoteTarget{}, fmt.Errorf("parse remote %q: credentials in the URL are not supported: %w", trimmed, ErrInvalidInput)
+	}
+	host := parsed.Hostname()
+	if host == "" {
+		return RemoteTarget{}, fmt.Errorf("parse remote %q: missing host: %w", trimmed, ErrInvalidInput)
+	}
+	if strings.ContainsAny(host, ":[]") {
+		return RemoteTarget{}, fmt.Errorf("parse remote %q: IPv6 literal hosts are not supported: %w", trimmed, ErrInvalidInput)
+	}
+	if scheme == RemoteSchemeHTTP && !isLoopbackHost(host) {
+		return RemoteTarget{}, fmt.Errorf("parse remote %q: http:// is only allowed for localhost/127.0.0.1 (use https://): %w", trimmed, ErrInvalidInput)
+	}
+	target := RemoteTarget{
+		Scheme: scheme,
+		Host:   host,
+		Port:   parsed.Port(),
+		Path:   strings.TrimRight(parsed.Path, "/"),
+	}
+	for _, part := range []struct{ label, value string }{
+		{"host", target.Host},
+		{"path", target.Path},
+	} {
+		if err := validateRemotePart(part.label, part.value); err != nil {
+			return RemoteTarget{}, fmt.Errorf("parse remote %q: %w", trimmed, err)
+		}
+	}
+	if err := validateRemotePort(target.Port); err != nil {
+		return RemoteTarget{}, fmt.Errorf("parse remote %q: %w", trimmed, err)
+	}
+	return target, nil
+}
+
+func isLoopbackHost(host string) bool {
+	switch strings.ToLower(host) {
+	case "localhost", "127.0.0.1":
+		return true
+	default:
+		return false
+	}
+}
+
+// String renders the target back into its canonical URL.
 func (t RemoteTarget) String() string {
-	rendered := &url.URL{Scheme: RemoteScheme, Path: t.Path}
+	scheme := t.Scheme
+	if scheme == "" {
+		scheme = RemoteScheme
+	}
+	rendered := &url.URL{Scheme: scheme, Path: t.Path}
 	if t.Port != "" {
 		rendered.Host = net.JoinHostPort(t.Host, t.Port)
 	} else {
