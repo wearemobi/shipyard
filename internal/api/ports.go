@@ -74,4 +74,65 @@ func (n NoAuth) Authenticate(_ context.Context, r *http.Request) (Principal, err
 	return Principal{Handle: handle}, nil
 }
 
+// QAAPI exposes QA resources.
+type QAAPI interface {
+	CreateTestcase(ctx context.Context, input core.CreateTestcaseInput) (*core.Detail[core.Testcase], error)
+	GetTestcase(ctx context.Context, key string) (*core.Detail[core.Testcase], error)
+	ListTestcases(ctx context.Context, filter core.ListFilter) (core.Page[core.Testcase], error)
+	CreateTestsuite(ctx context.Context, input core.CreateTestsuiteInput) (*core.Detail[core.Testsuite], error)
+	GetTestsuite(ctx context.Context, key string) (*core.TestsuiteDetail, error)
+	ListTestsuites(ctx context.Context, filter core.ListFilter) (core.Page[core.Testsuite], error)
+	AddTestcaseToSuite(ctx context.Context, suiteKey string, caseKey string) error
+	RemoveTestcaseFromSuite(ctx context.Context, suiteKey string, caseKey string) error
+	CreateTestrun(ctx context.Context, input core.CreateTestrunInput) (*core.Testrun, error)
+	GetTestrun(ctx context.Context, key string) (*core.TestrunDetail, error)
+	ListTestruns(ctx context.Context, filter core.TestrunFilter) (core.Page[core.Testrun], error)
+	RecordTestrunResult(ctx context.Context, input core.RecordTestrunResultInput) (*core.TestrunResult, error)
+	CompleteTestrun(ctx context.Context, key string, aborted bool) (*core.TestrunDetail, error)
+}
+
+// KnowledgeAPI exposes knowledge objects.
+type KnowledgeAPI interface {
+	CreateWiki(ctx context.Context, input core.CreateWikiInput) (*core.Detail[core.Wiki], error)
+	GetWiki(ctx context.Context, ref string) (*core.Detail[core.Wiki], error)
+	ListWikis(ctx context.Context, filter core.ListFilter) (core.Page[core.Wiki], error)
+	CreateSkill(ctx context.Context, input core.CreateSkillInput) (*core.Detail[core.Skill], error)
+	GetSkill(ctx context.Context, ref string) (*core.Detail[core.Skill], error)
+	ListSkills(ctx context.Context, filter core.ListFilter) (core.Page[core.Skill], error)
+	CreateProfile(ctx context.Context, input core.CreateProfileInput) (*core.ProfileDetail, error)
+	GetProfile(ctx context.Context, ref string) (*core.ProfileDetail, error)
+	ListProfiles(ctx context.Context, filter core.ListFilter) (core.Page[core.Profile], error)
+	AddSkillToProfile(ctx context.Context, profileRef string, skillRef string) (*core.ProfileDetail, error)
+	RemoveSkillFromProfile(ctx context.Context, profileRef string, skillRef string) (*core.ProfileDetail, error)
+	RenderProfileBundle(ctx context.Context, profileRef string) (string, error)
+	CreateMemory(ctx context.Context, input core.CreateMemoryInput) (*core.Detail[core.Memory], error)
+	GetMemory(ctx context.Context, key string) (*core.Detail[core.Memory], error)
+	ListMemories(ctx context.Context, filter core.ListFilter) (core.Page[core.Memory], error)
+}
+
+// EnrichmentAPI exposes goals, tags and comments.
+type EnrichmentAPI interface {
+	CreateGoal(ctx context.Context, input core.CreateGoalInput) (*core.Detail[core.Goal], error)
+	GetGoal(ctx context.Context, key string) (*core.Detail[core.Goal], error)
+	ListGoals(ctx context.Context, filter core.ListFilter) (core.Page[core.Goal], error)
+	AddTags(ctx context.Context, objectKey string, names []string) (*core.ObjectTags, error)
+	RemoveTags(ctx context.Context, objectKey string, names []string) (*core.ObjectTags, error)
+	ListObjectTags(ctx context.Context, objectKey string) (*core.ObjectTags, error)
+	ListTags(ctx context.Context) ([]core.TagUsage, error)
+	AddComment(ctx context.Context, input core.AddCommentInput) (*core.Comment, error)
+	GetComment(ctx context.Context, key string) (*core.Comment, error)
+	ListComments(ctx context.Context, objectKey string) ([]core.Comment, error)
+	UpdateComment(ctx context.Context, key string, body string) (*core.Comment, error)
+	DeleteComment(ctx context.Context, key string) error
+}
+
+// ReportAPI exposes report generation.
+type ReportAPI interface {
+	BuildReport(ctx context.Context, input core.ReportInput) (*core.Report, error)
+}
+
 var _ WorkAPI = (*core.App)(nil)
+var _ QAAPI = (*core.App)(nil)
+var _ KnowledgeAPI = (*core.App)(nil)
+var _ EnrichmentAPI = (*core.App)(nil)
+var _ ReportAPI = (*core.App)(nil)
