@@ -478,7 +478,18 @@ WHERE o.archived_at IS NULL
           AND l.dst_oid = ?5
           AND l.link_type = 'links_to'
   ))
-  AND (?6 IS NULL OR m.scope = ?6)
+  AND (?6 IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = ?6
+          AND l.link_type = 'links_to'
+  ))
+  AND (?7 IS NULL OR EXISTS (
+        SELECT 1 FROM object_tags ot
+        JOIN tags t ON t.id = ot.tag_id
+        WHERE ot.oid = o.id AND t.name = ?7
+  ))
+  AND (?8 IS NULL OR m.scope = ?8)
 `
 
 type ListMemoriesParams struct {
@@ -487,6 +498,8 @@ type ListMemoriesParams struct {
 	Release   interface{}
 	Assignee  interface{}
 	ProjectID interface{}
+	SprintID  interface{}
+	Tag       interface{}
 	Scope     interface{}
 }
 
@@ -515,6 +528,8 @@ func (q *Queries) ListMemories(ctx context.Context, arg ListMemoriesParams) ([]L
 		arg.Release,
 		arg.Assignee,
 		arg.ProjectID,
+		arg.SprintID,
+		arg.Tag,
 		arg.Scope,
 	)
 	if err != nil {
@@ -641,6 +656,17 @@ WHERE o.archived_at IS NULL
           AND l.dst_oid = ?5
           AND l.link_type = 'links_to'
   ))
+  AND (?6 IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = ?6
+          AND l.link_type = 'links_to'
+  ))
+  AND (?7 IS NULL OR EXISTS (
+        SELECT 1 FROM object_tags ot
+        JOIN tags t ON t.id = ot.tag_id
+        WHERE ot.oid = o.id AND t.name = ?7
+  ))
 `
 
 type ListProfilesParams struct {
@@ -649,6 +675,8 @@ type ListProfilesParams struct {
 	Release   interface{}
 	Assignee  interface{}
 	ProjectID interface{}
+	SprintID  interface{}
+	Tag       interface{}
 }
 
 type ListProfilesRow struct {
@@ -677,6 +705,8 @@ func (q *Queries) ListProfiles(ctx context.Context, arg ListProfilesParams) ([]L
 		arg.Release,
 		arg.Assignee,
 		arg.ProjectID,
+		arg.SprintID,
+		arg.Tag,
 	)
 	if err != nil {
 		return nil, err
@@ -733,6 +763,17 @@ WHERE o.archived_at IS NULL
           AND l.dst_oid = ?5
           AND l.link_type = 'links_to'
   ))
+  AND (?6 IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = ?6
+          AND l.link_type = 'links_to'
+  ))
+  AND (?7 IS NULL OR EXISTS (
+        SELECT 1 FROM object_tags ot
+        JOIN tags t ON t.id = ot.tag_id
+        WHERE ot.oid = o.id AND t.name = ?7
+  ))
 `
 
 type ListSkillsParams struct {
@@ -741,6 +782,8 @@ type ListSkillsParams struct {
 	Release   interface{}
 	Assignee  interface{}
 	ProjectID interface{}
+	SprintID  interface{}
+	Tag       interface{}
 }
 
 type ListSkillsRow struct {
@@ -768,6 +811,8 @@ func (q *Queries) ListSkills(ctx context.Context, arg ListSkillsParams) ([]ListS
 		arg.Release,
 		arg.Assignee,
 		arg.ProjectID,
+		arg.SprintID,
+		arg.Tag,
 	)
 	if err != nil {
 		return nil, err
@@ -823,6 +868,17 @@ WHERE o.archived_at IS NULL
           AND l.dst_oid = ?5
           AND l.link_type = 'links_to'
   ))
+  AND (?6 IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = ?6
+          AND l.link_type = 'links_to'
+  ))
+  AND (?7 IS NULL OR EXISTS (
+        SELECT 1 FROM object_tags ot
+        JOIN tags t ON t.id = ot.tag_id
+        WHERE ot.oid = o.id AND t.name = ?7
+  ))
 `
 
 type ListWikisParams struct {
@@ -831,6 +887,8 @@ type ListWikisParams struct {
 	Release   interface{}
 	Assignee  interface{}
 	ProjectID interface{}
+	SprintID  interface{}
+	Tag       interface{}
 }
 
 type ListWikisRow struct {
@@ -858,6 +916,8 @@ func (q *Queries) ListWikis(ctx context.Context, arg ListWikisParams) ([]ListWik
 		arg.Release,
 		arg.Assignee,
 		arg.ProjectID,
+		arg.SprintID,
+		arg.Tag,
 	)
 	if err != nil {
 		return nil, err

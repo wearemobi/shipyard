@@ -438,3 +438,94 @@ func TestTestcaseListFilters(t *testing.T) {
 		t.Fatalf("invalid mode error = %v, want ErrInvalidInput", err)
 	}
 }
+
+func TestUnifiedTestcaseUpdate(t *testing.T) {
+	ctx := context.Background()
+	store := newStore(t)
+	app := newApp(t, store, "alice")
+
+	project := mustCreateProject(t, app)
+	caseDetail, err := app.CreateTestcase(ctx, core.CreateTestcaseInput{
+		ProjectRef: ptr(project.Key),
+		Title:      "Login case",
+		Mode:       core.TestcaseManual,
+		Body:       ptr("v1"),
+	})
+	mustNoError(t, err, "create testcase")
+
+	updated, err := app.UpdateTestcase(ctx, core.UpdateTestcaseInput{
+		Key:             caseDetail.Item.Key,
+		Title:           ptr("Login case v2"),
+		Status:          ptr("approved"),
+		Mode:            ptr(core.TestcaseAutomated),
+		Body:            ptr("v2"),
+		ExpectedVersion: ptr(1),
+	})
+	mustNoError(t, err, "update testcase via unified flow")
+	if updated.Item.Version != 2 || updated.Item.Mode != core.TestcaseAutomated || updated.Item.Title != "Login case v2" {
+		t.Fatalf("updated testcase = %+v", updated.Item)
+	}
+	if updated.Content == nil || updated.Content.Version != 2 || updated.Content.Body != "v2" {
+		t.Fatalf("updated testcase content = %+v", updated.Content)
+	}
+
+	detail, err := app.UpdateObject(ctx, core.UpdateObjectInput{
+		Key:             caseDetail.Item.Key,
+		Title:           ptr("Login case v3"),
+		Mode:            ptr(core.TestcaseManual),
+		Assignee:        ptr("bob"),
+		Metadata:        ptr(`{"owner":"qa"}`),
+		ExpectedVersion: ptr(2),
+	})
+	mustNoError(t, err, "update testcase via UpdateObject")
+	if detail.Item.Version != 3 || detail.Item.Assignee == nil || *detail.Item.Assignee != "bob" {
+		t.Fatalf("UpdateObject testcase detail = %+v", detail.Item)
+	}
+	got, err := app.GetTestcase(ctx, caseDetail.Item.Key)
+	mustNoError(t, err, "get testcase after update")
+	if got.Item.Mode != core.TestcaseManual || got.Item.Metadata == nil || *got.Item.Metadata != `{"owner":"qa"}` {
+		t.Fatalf("testcase after UpdateObject = %+v", got.Item)
+	}
+
+	key := caseDetail.Item.Key
+	activities, err := app.Log(ctx, &key, 100)
+	mustNoError(t, err, "testcase log")
+	modeChanges := 0
+	for _, activity := range activities {
+		if activity.Action == "update" && activity.Field != nil && *activity.Field == "mode" {
+			modeChanges++
+			if activity.OldVal == nil || activity.NewVal == nil {
+				t.Fatalf("mode activity without old/new: %+v", activity)
+			}
+		}
+	}
+	if modeChanges != 2 {
+		t.Fatalf("mode update activities = %d, want 2", modeChanges)
+	}
+
+	if _, err := app.UpdateObject(ctx, core.UpdateObjectInput{
+		Key:  caseDetail.Item.Key,
+		Mode: ptr(core.TestcaseMode("bogus")),
+	}); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("invalid unified mode error = %v, want ErrInvalidInput", err)
+	}
+
+	issue, err := app.CreateIssue(ctx, core.CreateIssueInput{
+		ProjectRef: project.Key,
+		IssueType:  core.IssueBug,
+		Title:      "Not a testcase",
+	})
+	mustNoError(t, err, "create issue")
+	if _, err := app.UpdateObject(ctx, core.UpdateObjectInput{
+		Key:  issue.Item.Key,
+		Mode: ptr(core.TestcaseManual),
+	}); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("mode on issue error = %v, want ErrInvalidInput", err)
+	}
+	if _, err := app.UpdateTestcase(ctx, core.UpdateTestcaseInput{
+		Key:   issue.Item.Key,
+		Title: ptr("Wrong type"),
+	}); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("UpdateTestcase on issue error = %v, want ErrNotFound", err)
+	}
+}

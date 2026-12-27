@@ -151,6 +151,9 @@ func (a *App) GetTestcase(ctx context.Context, key string) (*Detail[Testcase], e
 
 // ListTestcases lists, sorts and pages testcases.
 func (a *App) ListTestcases(ctx context.Context, filter ListFilter) (Page[Testcase], error) {
+	if err := normalizeFilterTag(&filter); err != nil {
+		return Page[Testcase]{}, fmt.Errorf("list testcases: %w", err)
+	}
 	if filter.Mode != nil && !isValidTestcaseMode(*filter.Mode) {
 		return Page[Testcase]{}, fmt.Errorf("list testcases: invalid mode %q: %w", *filter.Mode, ErrInvalidInput)
 	}
@@ -168,160 +171,31 @@ func (a *App) UpdateTestcase(ctx context.Context, input UpdateTestcaseInput) (*D
 		return nil, fmt.Errorf("update testcase: empty key: %w", ErrInvalidInput)
 	}
 
-	var detail *Detail[Testcase]
-	err := a.store.Write(ctx, func(tx Transaction) error {
-		now := timestamp()
-		actor, err := a.ensureActor(ctx, tx, now)
-		if err != nil {
-			return err
-		}
+	current, err := a.store.GetObjectByKey(ctx, key)
+	if err != nil {
+		return nil, fmt.Errorf("resolve testcase %q: %w", key, err)
+	}
+	if current.Type != TypeTestcase {
+		return nil, fmt.Errorf("update testcase %q: object is %q: %w", key, current.Type, ErrNotFound)
+	}
 
-		current, err := tx.GetObjectByKey(ctx, key)
-		if err != nil {
-			return fmt.Errorf("resolve testcase %q: %w", key, err)
-		}
-		if current.Type != TypeTestcase {
-			return fmt.Errorf("update testcase %q: object is %q: %w", key, current.Type, ErrNotFound)
-		}
-		if input.ExpectedVersion != nil && *input.ExpectedVersion != current.Version {
-			return fmt.Errorf("update testcase %q: expected version %d, found %d: %w",
-				key, *input.ExpectedVersion, current.Version, ErrConflict)
-		}
-
-		testcase, err := tx.GetTestcaseByKey(ctx, key)
-		if err != nil {
-			return fmt.Errorf("load testcase %q: %w", key, err)
-		}
-
-		updated := *current
-		changes := make([]fieldChange, 0, 6)
-
-		if input.Title != nil {
-			title := strings.TrimSpace(*input.Title)
-			if title == "" {
-				return fmt.Errorf("update testcase %q: empty title: %w", key, ErrInvalidInput)
-			}
-			if title != updated.Title {
-				changes = append(changes, fieldChange{Field: "title", Old: optionalOf(updated.Title), New: optionalOf(title)})
-				updated.Title = title
-			}
-		}
-
-		if input.Status != nil {
-			status := strings.TrimSpace(*input.Status)
-			if status == "" {
-				return fmt.Errorf("update testcase %q: empty status: %w", key, ErrInvalidInput)
-			}
-			valid, err := tx.IsValidStatus(ctx, TypeTestcase, status)
-			if err != nil {
-				return fmt.Errorf("validate status %q for %q: %w", status, TypeTestcase, err)
-			}
-			if !valid {
-				statuses, listErr := tx.ListValidStatuses(ctx, TypeTestcase)
-				if listErr != nil {
-					return fmt.Errorf("list valid statuses for %q: %w", TypeTestcase, listErr)
-				}
-				return fmt.Errorf("update testcase %q: invalid status %q (valid: %s): %w", key, status, strings.Join(statuses, ", "), ErrInvalidInput)
-			}
-			if status != updated.Status {
-				changes = append(changes, fieldChange{Field: "status", Old: optionalOf(updated.Status), New: optionalOf(status)})
-				updated.Status = status
-			}
-		}
-
-		if err := applyOptionalChange(&updated.Namespace, input.Namespace, "namespace", &changes); err != nil {
-			return fmt.Errorf("update testcase %q: %w", key, err)
-		}
-		if err := applyOptionalChange(&updated.Release, input.Release, "release", &changes); err != nil {
-			return fmt.Errorf("update testcase %q: %w", key, err)
-		}
-
-		if input.Mode != nil {
-			if !isValidTestcaseMode(*input.Mode) {
-				return fmt.Errorf("update testcase %q: invalid mode %q: %w", key, *input.Mode, ErrInvalidInput)
-			}
-			if *input.Mode != testcase.Mode {
-				changes = append(changes, fieldChange{
-					Field: "mode",
-					Old:   optionalOf(string(testcase.Mode)),
-					New:   optionalOf(string(*input.Mode)),
-				})
-				testcase.Mode = *input.Mode
-			}
-		}
-
-		var newContent *Content
-		if input.Body != nil {
-			latest, err := detailContent(ctx, tx, current.ID, nil)
-			if err != nil {
-				return err
-			}
-			nextVersion := 1
-			contentType := ContentMarkdown
-			if latest != nil {
-				nextVersion = latest.Version + 1
-				contentType = latest.ContentType
-			}
-			if latest == nil || latest.Body != *input.Body {
-				newContent, err = insertContent(ctx, tx, current.ID, nextVersion, contentType, *input.Body, actor, now)
-				if err != nil {
-					return err
-				}
-				var oldVersion *string
-				if latest != nil {
-					oldVersion = optionalOf(fmt.Sprintf("%d", latest.Version))
-				}
-				changes = append(changes, fieldChange{
-					Field: "body",
-					Old:   oldVersion,
-					New:   optionalOf(fmt.Sprintf("%d", newContent.Version)),
-				})
-			}
-		}
-
-		links, err := tx.ListLinks(ctx, current.ID)
-		if err != nil {
-			return fmt.Errorf("list links for %q: %w", key, err)
-		}
-
-		if len(changes) == 0 {
-			content, err := detailContent(ctx, tx, current.ID, nil)
-			if err != nil {
-				return err
-			}
-			detail = &Detail[Testcase]{Item: *testcase, Content: content, Links: links}
-			return nil
-		}
-
-		updated.Version = current.Version + 1
-		updated.UpdatedAt = now
-		if err := tx.UpdateObject(ctx, updated, current.Version); err != nil {
-			return fmt.Errorf("update testcase %q: %w", key, err)
-		}
-		if err := tx.UpdateTestcase(ctx, *testcase); err != nil {
-			return fmt.Errorf("update testcase %q: %w", key, err)
-		}
-		testcase.Object = updated
-
-		for _, change := range changes {
-			field := change.Field
-			if err := insertActivity(ctx, tx, &current.ID, actor, "update", &field, change.Old, change.New, nil, now); err != nil {
-				return err
-			}
-		}
-
-		content := newContent
-		if content == nil {
-			content, err = detailContent(ctx, tx, current.ID, nil)
-			if err != nil {
-				return err
-			}
-		}
-		detail = &Detail[Testcase]{Item: *testcase, Content: content, Links: links}
-		return nil
+	_, err = a.UpdateObject(ctx, UpdateObjectInput{
+		Key:             key,
+		Title:           input.Title,
+		Status:          input.Status,
+		Namespace:       input.Namespace,
+		Release:         input.Release,
+		Mode:            input.Mode,
+		Body:            input.Body,
+		ExpectedVersion: input.ExpectedVersion,
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	detail, err := a.GetTestcase(ctx, key)
+	if err != nil {
+		return nil, fmt.Errorf("reload testcase %q: %w", key, err)
 	}
 	return detail, nil
 }
@@ -415,6 +289,9 @@ func (a *App) GetTestsuite(ctx context.Context, key string) (*TestsuiteDetail, e
 
 // ListTestsuites lists, sorts and pages testsuites.
 func (a *App) ListTestsuites(ctx context.Context, filter ListFilter) (Page[Testsuite], error) {
+	if err := normalizeFilterTag(&filter); err != nil {
+		return Page[Testsuite]{}, fmt.Errorf("list testsuites: %w", err)
+	}
 	page, err := a.store.ListTestsuites(ctx, filter)
 	if err != nil {
 		return Page[Testsuite]{}, fmt.Errorf("list testsuites: %w", err)

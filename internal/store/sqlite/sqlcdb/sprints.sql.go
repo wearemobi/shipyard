@@ -99,8 +99,38 @@ SELECT o.id, o.type, o.key, o.title, o.namespace, o.status, o.release,
 FROM sprints s
 JOIN objects o ON o.id = s.oid
 WHERE o.archived_at IS NULL
-ORDER BY o.key ASC
+  AND (?1 IS NULL OR o.status = ?1)
+  AND (?2 IS NULL OR o.namespace = ?2)
+  AND (?3 IS NULL OR o.release = ?3)
+  AND (?4 IS NULL OR o.assignee = ?4)
+  AND (?5 IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = ?5
+          AND l.link_type = 'links_to'
+  ))
+  AND (?6 IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = ?6
+          AND l.link_type = 'links_to'
+  ))
+  AND (?7 IS NULL OR EXISTS (
+        SELECT 1 FROM object_tags ot
+        JOIN tags t ON t.id = ot.tag_id
+        WHERE ot.oid = o.id AND t.name = ?7
+  ))
 `
+
+type ListSprintsParams struct {
+	Status    interface{}
+	Namespace interface{}
+	Release   interface{}
+	Assignee  interface{}
+	ProjectID interface{}
+	SprintID  interface{}
+	Tag       interface{}
+}
 
 type ListSprintsRow struct {
 	ID         string
@@ -123,8 +153,16 @@ type ListSprintsRow struct {
 	EndsAt     sql.NullString
 }
 
-func (q *Queries) ListSprints(ctx context.Context) ([]ListSprintsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSprints)
+func (q *Queries) ListSprints(ctx context.Context, arg ListSprintsParams) ([]ListSprintsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSprints,
+		arg.Status,
+		arg.Namespace,
+		arg.Release,
+		arg.Assignee,
+		arg.ProjectID,
+		arg.SprintID,
+		arg.Tag,
+	)
 	if err != nil {
 		return nil, err
 	}
