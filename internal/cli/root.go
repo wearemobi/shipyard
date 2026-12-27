@@ -18,6 +18,7 @@ import (
 type runtime struct {
 	jsonMode  bool
 	user      string
+	actor     string
 	remote    string
 	app       *core.App
 	store     core.Store
@@ -136,6 +137,7 @@ func newRootCmd(rt *runtime) *cobra.Command {
 		newLogCmd(rt),
 		newBackupCmd(rt),
 		newReportCmd(rt),
+		newServerCmd(rt),
 	)
 	return root
 }
@@ -175,6 +177,7 @@ func (rt *runtime) openWorkspace(cmd *cobra.Command, ws *core.Workspace) error {
 	if strings.TrimSpace(user) == "" {
 		return fmt.Errorf("resolve acting user: pass --user or set SY_USER: %w", core.ErrInvalidInput)
 	}
+	rt.actor = user
 
 	app, err := core.New(store, core.WithUserContext(core.UserContext{User: user}))
 	if err != nil {

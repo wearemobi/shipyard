@@ -459,6 +459,36 @@ func (r *reader) ListObjects(ctx context.Context, filter core.ListFilter) (core.
 	return paginate(objects, filter.Limit, filter.Offset), nil
 }
 
+func (r *reader) ListIssues(ctx context.Context, filter core.ListFilter) (core.Page[core.Issue], error) {
+	filter, err := normalizeFilter(filter)
+	if err != nil {
+		return core.Page[core.Issue]{}, err
+	}
+
+	rows, err := r.q.ListIssues(ctx, sqlcdb.ListIssuesParams{
+		Status:    optionalString(filter.Status),
+		Namespace: optionalString(filter.Namespace),
+		Release:   optionalString(filter.Release),
+		Assignee:  optionalString(filter.Assignee),
+		ProjectID: optionalString(filter.ProjectID),
+		SprintID:  optionalString(filter.SprintID),
+		Tag:       optionalString(filter.Tag),
+	})
+	if err != nil {
+		return core.Page[core.Issue]{}, fmt.Errorf("list issues: %w", mapError(err))
+	}
+
+	issues := make([]core.Issue, 0, len(rows))
+	for _, row := range rows {
+		issues = append(issues, core.Issue{
+			Object:    objectFromFields(row.ID, row.Type, row.Key, row.Title, row.Namespace, row.Status, row.Release, row.Author, row.Assignee, row.Version, row.Metadata, row.ArchivedAt, row.CreatedAt, row.UpdatedAt),
+			IssueType: core.IssueType(row.IssueType),
+		})
+	}
+	sortIssues(issues, filter.SortBy, filter.SortDesc)
+	return paginate(issues, filter.Limit, filter.Offset), nil
+}
+
 func (r *reader) ListTasks(ctx context.Context, filter core.ListFilter, taskType *core.TaskType) (core.Page[core.Task], error) {
 	filter, err := normalizeFilter(filter)
 	if err != nil {
@@ -1930,6 +1960,16 @@ func normalizeFilter(filter core.ListFilter) (core.ListFilter, error) {
 func sortObjects(objects []core.Object, sortBy string, descending bool) {
 	sort.SliceStable(objects, func(i, j int) bool {
 		comparison := compareObjects(objects[i], objects[j], sortBy)
+		if descending {
+			return comparison > 0
+		}
+		return comparison < 0
+	})
+}
+
+func sortIssues(issues []core.Issue, sortBy string, descending bool) {
+	sort.SliceStable(issues, func(i, j int) bool {
+		comparison := compareObjects(issues[i].Object, issues[j].Object, sortBy)
 		if descending {
 			return comparison > 0
 		}

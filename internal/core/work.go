@@ -763,6 +763,18 @@ func (a *App) ListObjects(ctx context.Context, filter ListFilter) (Page[Object],
 	return page, nil
 }
 
+// ListIssues lista, ordena y pagina issues tipados segun el filtro.
+func (a *App) ListIssues(ctx context.Context, filter ListFilter) (Page[Issue], error) {
+	if err := normalizeFilterTag(&filter); err != nil {
+		return Page[Issue]{}, fmt.Errorf("list issues: %w", err)
+	}
+	page, err := a.store.ListIssues(ctx, filter)
+	if err != nil {
+		return Page[Issue]{}, fmt.Errorf("list issues: %w", err)
+	}
+	return page, nil
+}
+
 // ListTasks lista, ordena y pagina tareas según el filtro y el tipo opcional.
 func (a *App) ListTasks(ctx context.Context, filter ListFilter, taskType *TaskType) (Page[Task], error) {
 	if taskType != nil && !isValidTaskType(*taskType) {

@@ -65,6 +65,7 @@ type Querier interface {
 	ListActivity(ctx context.Context, arg ListActivityParams) ([]ListActivityRow, error)
 	ListComments(ctx context.Context, oid string) ([]ListCommentsRow, error)
 	ListGoals(ctx context.Context, arg ListGoalsParams) ([]Object, error)
+	ListIssues(ctx context.Context, arg ListIssuesParams) ([]ListIssuesRow, error)
 	ListLinks(ctx context.Context, oid string) ([]ListLinksRow, error)
 	ListMemories(ctx context.Context, arg ListMemoriesParams) ([]ListMemoriesRow, error)
 	ListObjectTags(ctx context.Context, oid string) ([]Tag, error)

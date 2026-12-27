@@ -17,6 +17,7 @@ type Reader interface {
 	ListSprints(ctx context.Context) ([]Sprint, error)
 	ListSprintsPage(ctx context.Context, filter ListFilter) (Page[Sprint], error)
 	ListObjects(ctx context.Context, filter ListFilter) (Page[Object], error)
+	ListIssues(ctx context.Context, filter ListFilter) (Page[Issue], error)
 	ListTasks(ctx context.Context, filter ListFilter, taskType *TaskType) (Page[Task], error)
 	GetContent(ctx context.Context, oid string, version *int) (*Content, error)
 	ListLinks(ctx context.Context, oid string) ([]Link, error)
