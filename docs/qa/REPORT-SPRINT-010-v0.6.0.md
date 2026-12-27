@@ -1,7 +1,7 @@
 ---
 type: report
 sprint: "SPRINT-010"
-generated_at: "2026-12-27T05:45:37.879851009Z"
+generated_at: "2026-12-27T20:00:29.994345265Z"
 ---
 
 # ShipYard Report — SPRINT-010 v0.6.0 — Web/server foundation & CLI HTTP remote
@@ -62,6 +62,8 @@ Totals: 1 runs, 3 passed, 0 failed, 0 skipped
 
 | TIME | KEY | ACTION | FIELD | SUMMARY |
 |---|---|---|---|---|
+| 2026-12-27T20:00:29.978648691Z | SPRINT-010 | update | acceptance |  |
+| 2026-12-27T20:00:29.978648691Z | SPRINT-010 | update | status |  |
 | 2026-12-27T05:45:37.869823262Z | ISSUE-043 | update | status |  |
 | 2026-12-27T05:45:37.861148701Z | ISSUE-042 | update | status |  |
 | 2026-12-27T05:45:37.852908357Z | ISSUE-034 | update | status |  |
@@ -80,6 +82,4 @@ Totals: 1 runs, 3 passed, 0 failed, 0 skipped
 | 2026-12-27T05:45:09.128148468Z | TASK-025 | link |  | TASK-025 links_to SPRINT-010 |
 | 2026-12-27T05:45:09.121235121Z | TASK-024 | link |  | TASK-024 links_to SPRINT-010 |
 | 2026-12-27T05:45:09.114236233Z | TASK-023 | link |  | TASK-023 links_to SPRINT-010 |
-| 2026-12-27T05:45:09.107399189Z | SPEC-027 | link |  | SPEC-027 links_to SPRINT-010 |
-| 2026-12-27T05:45:09.099533075Z | SPEC-026 | link |  | SPEC-026 links_to SPRINT-010 |
 
