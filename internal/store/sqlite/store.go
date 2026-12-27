@@ -352,9 +352,30 @@ func (r *reader) GetSprintByKey(ctx context.Context, key string) (*core.Sprint, 
 }
 
 func (r *reader) ListProjects(ctx context.Context) ([]core.Project, error) {
-	rows, err := r.q.ListProjects(ctx)
+	page, err := r.ListProjectsPage(ctx, core.ListFilter{Limit: maxPageLimit, SortBy: "key"})
 	if err != nil {
-		return nil, fmt.Errorf("list projects: %w", mapError(err))
+		return nil, err
+	}
+	return page.Items, nil
+}
+
+func (r *reader) ListProjectsPage(ctx context.Context, filter core.ListFilter) (core.Page[core.Project], error) {
+	filter, err := normalizeFilter(filter)
+	if err != nil {
+		return core.Page[core.Project]{}, err
+	}
+
+	rows, err := r.q.ListProjects(ctx, sqlcdb.ListProjectsParams{
+		Status:    optionalString(filter.Status),
+		Namespace: optionalString(filter.Namespace),
+		Release:   optionalString(filter.Release),
+		Assignee:  optionalString(filter.Assignee),
+		ProjectID: optionalString(filter.ProjectID),
+		SprintID:  optionalString(filter.SprintID),
+		Tag:       optionalString(filter.Tag),
+	})
+	if err != nil {
+		return core.Page[core.Project]{}, fmt.Errorf("list projects: %w", mapError(err))
 	}
 
 	projects := make([]core.Project, 0, len(rows))
@@ -365,13 +386,35 @@ func (r *reader) ListProjects(ctx context.Context) ([]core.Project, error) {
 			RepoURL: nullStringPointer(row.RepoUrl),
 		})
 	}
-	return projects, nil
+	sortProjects(projects, filter.SortBy, filter.SortDesc)
+	return paginate(projects, filter.Limit, filter.Offset), nil
 }
 
 func (r *reader) ListSprints(ctx context.Context) ([]core.Sprint, error) {
-	rows, err := r.q.ListSprints(ctx)
+	page, err := r.ListSprintsPage(ctx, core.ListFilter{Limit: maxPageLimit, SortBy: "key"})
 	if err != nil {
-		return nil, fmt.Errorf("list sprints: %w", mapError(err))
+		return nil, err
+	}
+	return page.Items, nil
+}
+
+func (r *reader) ListSprintsPage(ctx context.Context, filter core.ListFilter) (core.Page[core.Sprint], error) {
+	filter, err := normalizeFilter(filter)
+	if err != nil {
+		return core.Page[core.Sprint]{}, err
+	}
+
+	rows, err := r.q.ListSprints(ctx, sqlcdb.ListSprintsParams{
+		Status:    optionalString(filter.Status),
+		Namespace: optionalString(filter.Namespace),
+		Release:   optionalString(filter.Release),
+		Assignee:  optionalString(filter.Assignee),
+		ProjectID: optionalString(filter.ProjectID),
+		SprintID:  optionalString(filter.SprintID),
+		Tag:       optionalString(filter.Tag),
+	})
+	if err != nil {
+		return core.Page[core.Sprint]{}, fmt.Errorf("list sprints: %w", mapError(err))
 	}
 
 	sprints := make([]core.Sprint, 0, len(rows))
@@ -384,7 +427,8 @@ func (r *reader) ListSprints(ctx context.Context) ([]core.Sprint, error) {
 			EndsAt:     nullStringPointer(row.EndsAt),
 		})
 	}
-	return sprints, nil
+	sortSprints(sprints, filter.SortBy, filter.SortDesc)
+	return paginate(sprints, filter.Limit, filter.Offset), nil
 }
 
 func (r *reader) ListObjects(ctx context.Context, filter core.ListFilter) (core.Page[core.Object], error) {
@@ -643,6 +687,8 @@ func (r *reader) ListTestcases(ctx context.Context, filter core.ListFilter) (cor
 		Release:   optionalString(filter.Release),
 		Assignee:  optionalString(filter.Assignee),
 		ProjectID: optionalString(filter.ProjectID),
+		SprintID:  optionalString(filter.SprintID),
+		Tag:       optionalString(filter.Tag),
 		Mode:      optionalTestcaseMode(filter.Mode),
 	})
 	if err != nil {
@@ -682,6 +728,8 @@ func (r *reader) ListTestsuites(ctx context.Context, filter core.ListFilter) (co
 		Release:   optionalString(filter.Release),
 		Assignee:  optionalString(filter.Assignee),
 		ProjectID: optionalString(filter.ProjectID),
+		SprintID:  optionalString(filter.SprintID),
+		Tag:       optionalString(filter.Tag),
 	})
 	if err != nil {
 		return core.Page[core.Testsuite]{}, fmt.Errorf("list testsuites: %w", mapError(err))
@@ -799,6 +847,8 @@ func (r *reader) ListWikis(ctx context.Context, filter core.ListFilter) (core.Pa
 		Release:   optionalString(filter.Release),
 		Assignee:  optionalString(filter.Assignee),
 		ProjectID: optionalString(filter.ProjectID),
+		SprintID:  optionalString(filter.SprintID),
+		Tag:       optionalString(filter.Tag),
 	})
 	if err != nil {
 		return core.Page[core.Wiki]{}, fmt.Errorf("list wikis: %w", mapError(err))
@@ -851,6 +901,8 @@ func (r *reader) ListSkills(ctx context.Context, filter core.ListFilter) (core.P
 		Release:   optionalString(filter.Release),
 		Assignee:  optionalString(filter.Assignee),
 		ProjectID: optionalString(filter.ProjectID),
+		SprintID:  optionalString(filter.SprintID),
+		Tag:       optionalString(filter.Tag),
 	})
 	if err != nil {
 		return core.Page[core.Skill]{}, fmt.Errorf("list skills: %w", mapError(err))
@@ -905,6 +957,8 @@ func (r *reader) ListProfiles(ctx context.Context, filter core.ListFilter) (core
 		Release:   optionalString(filter.Release),
 		Assignee:  optionalString(filter.Assignee),
 		ProjectID: optionalString(filter.ProjectID),
+		SprintID:  optionalString(filter.SprintID),
+		Tag:       optionalString(filter.Tag),
 	})
 	if err != nil {
 		return core.Page[core.Profile]{}, fmt.Errorf("list profiles: %w", mapError(err))
@@ -964,6 +1018,8 @@ func (r *reader) ListMemories(ctx context.Context, filter core.ListFilter) (core
 		Assignee:  optionalString(filter.Assignee),
 		Scope:     optionalString(filter.Scope),
 		ProjectID: optionalString(filter.ProjectID),
+		SprintID:  optionalString(filter.SprintID),
+		Tag:       optionalString(filter.Tag),
 	})
 	if err != nil {
 		return core.Page[core.Memory]{}, fmt.Errorf("list memories: %w", mapError(err))
@@ -1874,6 +1930,26 @@ func normalizeFilter(filter core.ListFilter) (core.ListFilter, error) {
 func sortObjects(objects []core.Object, sortBy string, descending bool) {
 	sort.SliceStable(objects, func(i, j int) bool {
 		comparison := compareObjects(objects[i], objects[j], sortBy)
+		if descending {
+			return comparison > 0
+		}
+		return comparison < 0
+	})
+}
+
+func sortProjects(projects []core.Project, sortBy string, descending bool) {
+	sort.SliceStable(projects, func(i, j int) bool {
+		comparison := compareObjects(projects[i].Object, projects[j].Object, sortBy)
+		if descending {
+			return comparison > 0
+		}
+		return comparison < 0
+	})
+}
+
+func sortSprints(sprints []core.Sprint, sortBy string, descending bool) {
+	sort.SliceStable(sprints, func(i, j int) bool {
+		comparison := compareObjects(sprints[i].Object, sprints[j].Object, sortBy)
 		if descending {
 			return comparison > 0
 		}

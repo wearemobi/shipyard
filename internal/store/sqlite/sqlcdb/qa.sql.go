@@ -311,7 +311,18 @@ WHERE o.archived_at IS NULL
           AND l.dst_oid = ?5
           AND l.link_type = 'links_to'
   ))
-  AND (?6 IS NULL OR t.mode = ?6)
+  AND (?6 IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = ?6
+          AND l.link_type = 'links_to'
+  ))
+  AND (?7 IS NULL OR EXISTS (
+        SELECT 1 FROM object_tags ot
+        JOIN tags t ON t.id = ot.tag_id
+        WHERE ot.oid = o.id AND t.name = ?7
+  ))
+  AND (?8 IS NULL OR t.mode = ?8)
 `
 
 type ListTestcasesParams struct {
@@ -320,6 +331,8 @@ type ListTestcasesParams struct {
 	Release   interface{}
 	Assignee  interface{}
 	ProjectID interface{}
+	SprintID  interface{}
+	Tag       interface{}
 	Mode      interface{}
 }
 
@@ -348,6 +361,8 @@ func (q *Queries) ListTestcases(ctx context.Context, arg ListTestcasesParams) ([
 		arg.Release,
 		arg.Assignee,
 		arg.ProjectID,
+		arg.SprintID,
+		arg.Tag,
 		arg.Mode,
 	)
 	if err != nil {
@@ -516,6 +531,17 @@ WHERE o.archived_at IS NULL
           AND l.dst_oid = ?5
           AND l.link_type = 'links_to'
   ))
+  AND (?6 IS NULL OR EXISTS (
+        SELECT 1 FROM links l
+        WHERE l.src_oid = o.id
+          AND l.dst_oid = ?6
+          AND l.link_type = 'links_to'
+  ))
+  AND (?7 IS NULL OR EXISTS (
+        SELECT 1 FROM object_tags ot
+        JOIN tags t ON t.id = ot.tag_id
+        WHERE ot.oid = o.id AND t.name = ?7
+  ))
 `
 
 type ListTestsuitesParams struct {
@@ -524,6 +550,8 @@ type ListTestsuitesParams struct {
 	Release   interface{}
 	Assignee  interface{}
 	ProjectID interface{}
+	SprintID  interface{}
+	Tag       interface{}
 }
 
 func (q *Queries) ListTestsuites(ctx context.Context, arg ListTestsuitesParams) ([]Object, error) {
@@ -533,6 +561,8 @@ func (q *Queries) ListTestsuites(ctx context.Context, arg ListTestsuitesParams) 
 		arg.Release,
 		arg.Assignee,
 		arg.ProjectID,
+		arg.SprintID,
+		arg.Tag,
 	)
 	if err != nil {
 		return nil, err

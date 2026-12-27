@@ -709,6 +709,18 @@ func (a *App) GetObject(ctx context.Context, key string, contentVersion *int) (*
 	return &Detail[Object]{Item: *object, Content: content, Links: links}, nil
 }
 
+// ListProjectsPage lista, ordena y pagina proyectos segun el filtro.
+func (a *App) ListProjectsPage(ctx context.Context, filter ListFilter) (Page[Project], error) {
+	if err := normalizeFilterTag(&filter); err != nil {
+		return Page[Project]{}, fmt.Errorf("list projects: %w", err)
+	}
+	page, err := a.store.ListProjectsPage(ctx, filter)
+	if err != nil {
+		return Page[Project]{}, fmt.Errorf("list projects: %w", err)
+	}
+	return page, nil
+}
+
 // ListProjects lista los proyectos activos.
 func (a *App) ListProjects(ctx context.Context) ([]Project, error) {
 	projects, err := a.store.ListProjects(ctx)
@@ -716,6 +728,18 @@ func (a *App) ListProjects(ctx context.Context) ([]Project, error) {
 		return nil, fmt.Errorf("list projects: %w", err)
 	}
 	return projects, nil
+}
+
+// ListSprintsPage lista, ordena y pagina sprints segun el filtro.
+func (a *App) ListSprintsPage(ctx context.Context, filter ListFilter) (Page[Sprint], error) {
+	if err := normalizeFilterTag(&filter); err != nil {
+		return Page[Sprint]{}, fmt.Errorf("list sprints: %w", err)
+	}
+	page, err := a.store.ListSprintsPage(ctx, filter)
+	if err != nil {
+		return Page[Sprint]{}, fmt.Errorf("list sprints: %w", err)
+	}
+	return page, nil
 }
 
 // ListSprints lista los sprints registrados.
@@ -822,12 +846,13 @@ func linkParents(ctx context.Context, tx Transaction, srcOID string, parents []p
 }
 
 type typedChanges struct {
-	project *Project
-	issue   *Issue
-	task    *Task
-	sprint  *Sprint
-	memory  *Memory
-	profile *Profile
+	project  *Project
+	issue    *Issue
+	task     *Task
+	sprint   *Sprint
+	testcase *Testcase
+	memory   *Memory
+	profile  *Profile
 }
 
 func applyOptionalChange(dst **string, src *string, field string, changes *[]fieldChange) error {
@@ -861,6 +886,9 @@ func applyTypedChanges(
 	}
 	if input.RepoURL != nil && current.Type != TypeProject {
 		return nil, fmt.Errorf("repository URL does not apply to %q: %w", current.Type, ErrInvalidInput)
+	}
+	if input.Mode != nil && current.Type != TypeTestcase {
+		return nil, fmt.Errorf("testcase mode does not apply to %q: %w", current.Type, ErrInvalidInput)
 	}
 	if (input.Goal != nil || input.Acceptance != nil || input.StartsAt != nil || input.EndsAt != nil) && current.Type != TypeSprint {
 		return nil, fmt.Errorf("sprint fields do not apply to %q: %w", current.Type, ErrInvalidInput)
@@ -980,6 +1008,27 @@ func applyTypedChanges(
 		profile.Object = *updated
 		result.profile = profile
 
+	case TypeTestcase:
+		testcase, err := tx.GetTestcaseByKey(ctx, current.Key)
+		if err != nil {
+			return nil, fmt.Errorf("load testcase %q: %w", current.Key, err)
+		}
+		if input.Mode != nil {
+			if !isValidTestcaseMode(*input.Mode) {
+				return nil, fmt.Errorf("invalid testcase mode %q: %w", *input.Mode, ErrInvalidInput)
+			}
+			if *input.Mode != testcase.Mode {
+				*changes = append(*changes, fieldChange{
+					Field: "mode",
+					Old:   optionalOf(string(testcase.Mode)),
+					New:   optionalOf(string(*input.Mode)),
+				})
+				testcase.Mode = *input.Mode
+			}
+		}
+		testcase.Object = *updated
+		result.testcase = testcase
+
 	case TypeSpec, TypeWiki, TypeSkill, TypeGoal, TypeTestsuite:
 		// These types only expose base attributes and versioned contents through
 		// UpdateObject; type-specific fields are managed by their dedicated flows.
@@ -1016,6 +1065,10 @@ func persistTypedChanges(ctx context.Context, tx Transaction, object Object, cha
 	case TypeSprint:
 		if changes.sprint != nil {
 			return tx.UpdateSprint(ctx, *changes.sprint)
+		}
+	case TypeTestcase:
+		if changes.testcase != nil {
+			return tx.UpdateTestcase(ctx, *changes.testcase)
 		}
 	}
 	return nil

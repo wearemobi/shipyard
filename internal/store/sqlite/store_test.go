@@ -1276,6 +1276,7 @@ func TestKnowledgeAndQAListFilters(t *testing.T) {
 			testObject("obj-pr2", "PROFILE-002", core.TypeProfile, "PR2", "alice", "draft", testTimestamp),
 			testObject("obj-m1", "MEMORY-001", core.TypeMemory, "M1", "alice", "active", testTimestamp),
 			testObject("obj-m2", "MEMORY-002", core.TypeMemory, "M2", "alice", "active", testTimestamp),
+			testObject("obj-spr", "SPRINT-001", core.TypeSprint, "Sprint 1", "alice", "active", testTimestamp),
 		}
 		for _, object := range objects {
 			if err := tx.InsertObject(ctx, object); err != nil {
@@ -1286,6 +1287,9 @@ func TestKnowledgeAndQAListFilters(t *testing.T) {
 			return err
 		}
 		if err := tx.InsertProject(ctx, core.Project{Object: core.Object{ID: "obj-p2"}, Slug: "p2"}); err != nil {
+			return err
+		}
+		if err := tx.InsertTag(ctx, core.Tag{ID: "tag-backend", Name: "backend", CreatedAt: testTimestamp}); err != nil {
 			return err
 		}
 		children := []struct {
@@ -1315,6 +1319,9 @@ func TestKnowledgeAndQAListFilters(t *testing.T) {
 			{func() error {
 				return tx.InsertMemory(ctx, core.Memory{Object: core.Object{ID: "obj-m2"}, Scope: "workspace"})
 			}},
+			{func() error {
+				return tx.InsertSprint(ctx, core.Sprint{Object: core.Object{ID: "obj-spr"}, Goal: "Ship"})
+			}},
 		}
 		for _, child := range children {
 			if err := child.insert(); err != nil {
@@ -1329,6 +1336,18 @@ func TestKnowledgeAndQAListFilters(t *testing.T) {
 				LinkType:  core.LinkLinksTo,
 				CreatedAt: testTimestamp,
 			}); err != nil {
+				return err
+			}
+			if err := tx.InsertLink(ctx, core.Link{
+				ID:        "link-sprint-" + src,
+				SrcOID:    src,
+				DstOID:    "obj-spr",
+				LinkType:  core.LinkLinksTo,
+				CreatedAt: testTimestamp,
+			}); err != nil {
+				return err
+			}
+			if err := tx.AddObjectTag(ctx, src, "tag-backend", testTimestamp); err != nil {
 				return err
 			}
 		}
@@ -1390,5 +1409,92 @@ func TestKnowledgeAndQAListFilters(t *testing.T) {
 	memories, err = store.ListMemories(ctx, core.ListFilter{ProjectID: &p2})
 	if err != nil || memories.Total != 1 || memories.Items[0].Key != "MEMORY-002" {
 		t.Fatalf("ListMemories(project p2) = %+v, err=%v", memories, err)
+	}
+
+	tag := "backend"
+	sprintID := "obj-spr"
+	for _, tc := range []struct {
+		name string
+		run  func() (int, string, error)
+	}{
+		{
+			name: "testcases",
+			run: func() (int, string, error) {
+				page, err := store.ListTestcases(ctx, core.ListFilter{Tag: &tag, SprintID: &sprintID})
+				if len(page.Items) == 0 {
+					return page.Total, "", err
+				}
+				return page.Total, page.Items[0].Key, err
+			},
+		},
+		{
+			name: "testsuites",
+			run: func() (int, string, error) {
+				page, err := store.ListTestsuites(ctx, core.ListFilter{Tag: &tag, SprintID: &sprintID})
+				if len(page.Items) == 0 {
+					return page.Total, "", err
+				}
+				return page.Total, page.Items[0].Key, err
+			},
+		},
+		{
+			name: "wikis",
+			run: func() (int, string, error) {
+				page, err := store.ListWikis(ctx, core.ListFilter{Tag: &tag, SprintID: &sprintID})
+				if len(page.Items) == 0 {
+					return page.Total, "", err
+				}
+				return page.Total, page.Items[0].Key, err
+			},
+		},
+		{
+			name: "skills",
+			run: func() (int, string, error) {
+				page, err := store.ListSkills(ctx, core.ListFilter{Tag: &tag, SprintID: &sprintID})
+				if len(page.Items) == 0 {
+					return page.Total, "", err
+				}
+				return page.Total, page.Items[0].Key, err
+			},
+		},
+		{
+			name: "profiles",
+			run: func() (int, string, error) {
+				page, err := store.ListProfiles(ctx, core.ListFilter{Tag: &tag, SprintID: &sprintID})
+				if len(page.Items) == 0 {
+					return page.Total, "", err
+				}
+				return page.Total, page.Items[0].Key, err
+			},
+		},
+		{
+			name: "memories",
+			run: func() (int, string, error) {
+				page, err := store.ListMemories(ctx, core.ListFilter{Tag: &tag, SprintID: &sprintID})
+				if len(page.Items) == 0 {
+					return page.Total, "", err
+				}
+				return page.Total, page.Items[0].Key, err
+			},
+		},
+	} {
+		total, key, err := tc.run()
+		if err != nil || total != 1 || key == "" {
+			t.Fatalf("%s tag+sprint filter = total %d key %q err %v", tc.name, total, key, err)
+		}
+	}
+
+	active := "active"
+	projectsPage, err := store.ListProjectsPage(ctx, core.ListFilter{Status: &active, SortBy: "key", Limit: 1, Offset: 1})
+	if err != nil || projectsPage.Total != 2 || len(projectsPage.Items) != 1 || projectsPage.Items[0].Key != "PROJ-002" {
+		t.Fatalf("ListProjectsPage = %+v, err=%v", projectsPage, err)
+	}
+	sprintsPage, err := store.ListSprintsPage(ctx, core.ListFilter{Status: &active, Tag: &tag, Limit: 10})
+	if err != nil || sprintsPage.Total != 0 {
+		t.Fatalf("ListSprintsPage(tag backend) = %+v, err=%v", sprintsPage, err)
+	}
+	sprintsPage, err = store.ListSprintsPage(ctx, core.ListFilter{Status: &active, SortBy: "key", Limit: 10})
+	if err != nil || sprintsPage.Total != 1 || sprintsPage.Items[0].Key != "SPRINT-001" {
+		t.Fatalf("ListSprintsPage = %+v, err=%v", sprintsPage, err)
 	}
 }

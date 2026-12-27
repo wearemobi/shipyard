@@ -324,6 +324,79 @@ func TestEndToEndSDDFlow(t *testing.T) {
 	}
 }
 
+func TestProjectsAndSprintsPages(t *testing.T) {
+	ctx := context.Background()
+	store := newStore(t)
+	app := newApp(t, store, "alice")
+
+	p1, err := app.CreateProject(ctx, core.CreateProjectInput{Slug: "p1", Title: "P1"})
+	mustNoError(t, err, "create p1")
+	p2, err := app.CreateProject(ctx, core.CreateProjectInput{Slug: "p2", Title: "P2"})
+	mustNoError(t, err, "create p2")
+	_, err = app.UpdateObject(ctx, core.UpdateObjectInput{Key: p2.Key, Status: ptr("paused")})
+	mustNoError(t, err, "pause p2")
+
+	s1, err := app.CreateSprint(ctx, core.CreateSprintInput{Title: "S1", Goal: "G1", Release: ptr("v1")})
+	mustNoError(t, err, "create s1")
+	s2, err := app.CreateSprint(ctx, core.CreateSprintInput{Title: "S2", Goal: "G2", Release: ptr("v2")})
+	mustNoError(t, err, "create s2")
+	_, err = app.AddTags(ctx, s1.Item.Key, []string{"backend"})
+	mustNoError(t, err, "tag s1")
+	_, err = app.AddTags(ctx, p1.Key, []string{"backend"})
+	mustNoError(t, err, "tag p1")
+
+	active := "active"
+	projectsPage, err := app.ListProjectsPage(ctx, core.ListFilter{Status: &active})
+	mustNoError(t, err, "list active projects")
+	if projectsPage.Total != 1 || len(projectsPage.Items) != 1 || projectsPage.Items[0].Key != p1.Key {
+		t.Fatalf("active projects page = %+v, want %s", projectsPage, p1.Key)
+	}
+	projectsPage, err = app.ListProjectsPage(ctx, core.ListFilter{SortBy: "key", Limit: 1, Offset: 1})
+	mustNoError(t, err, "list projects paginated")
+	if projectsPage.Total != 2 || len(projectsPage.Items) != 1 || projectsPage.Items[0].Key != p2.Key {
+		t.Fatalf("paginated projects = %+v, want %s", projectsPage, p2.Key)
+	}
+	tag := "backend"
+	projectsPage, err = app.ListProjectsPage(ctx, core.ListFilter{Tag: &tag})
+	mustNoError(t, err, "list projects by tag")
+	if projectsPage.Total != 1 || projectsPage.Items[0].Key != p1.Key {
+		t.Fatalf("projects by tag = %+v, want %s", projectsPage, p1.Key)
+	}
+
+	sprintsPage, err := app.ListSprintsPage(ctx, core.ListFilter{Tag: &tag})
+	mustNoError(t, err, "list sprints by tag")
+	if sprintsPage.Total != 1 || sprintsPage.Items[0].Key != s1.Item.Key {
+		t.Fatalf("sprints by tag = %+v, want %s", sprintsPage, s1.Item.Key)
+	}
+	v2 := "v2"
+	sprintsPage, err = app.ListSprintsPage(ctx, core.ListFilter{Release: &v2})
+	mustNoError(t, err, "list sprints by release")
+	if sprintsPage.Total != 1 || sprintsPage.Items[0].Key != s2.Item.Key {
+		t.Fatalf("sprints by release = %+v, want %s", sprintsPage, s2.Item.Key)
+	}
+	sprintsPage, err = app.ListSprintsPage(ctx, core.ListFilter{SortBy: "key", Limit: 1, Offset: 1})
+	mustNoError(t, err, "list sprints paginated")
+	if sprintsPage.Total != 2 || len(sprintsPage.Items) != 1 || sprintsPage.Items[0].Key != s2.Item.Key {
+		t.Fatalf("paginated sprints = %+v, want %s", sprintsPage, s2.Item.Key)
+	}
+
+	projects, err := app.ListProjects(ctx)
+	mustNoError(t, err, "compat list projects")
+	if len(projects) != 2 || projects[0].Key != p1.Key || projects[1].Key != p2.Key {
+		t.Fatalf("compat projects = %+v, want key order p1,p2", projects)
+	}
+	sprints, err := app.ListSprints(ctx)
+	mustNoError(t, err, "compat list sprints")
+	if len(sprints) != 2 || sprints[0].Key != s1.Item.Key || sprints[1].Key != s2.Item.Key {
+		t.Fatalf("compat sprints = %+v, want key order s1,s2", sprints)
+	}
+
+	badTag := "Bad Tag"
+	if _, err := app.ListProjectsPage(ctx, core.ListFilter{Tag: &badTag}); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("invalid tag filter error = %v, want ErrInvalidInput", err)
+	}
+}
+
 func TestUserContextValidation(t *testing.T) {
 	ctx := context.Background()
 	store := newStore(t)

@@ -123,6 +123,7 @@ type UpdateObjectInput struct {
 	RepoURL         *string
 	IssueType       *IssueType
 	ExternalRef     *string
+	Mode            *TestcaseMode
 	Body            *string
 	ContentType     *ContentType
 	Goal            *string
