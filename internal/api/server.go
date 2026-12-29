@@ -40,11 +40,20 @@ func (e *statusError) Error() string { return e.message }
 func (e *statusError) Unwrap() error { return e.err }
 
 // Server is the HTTP/JSON adapter over core.App.
+type route struct {
+	method  string
+	path    string
+	handler http.HandlerFunc
+}
+
 type Server struct {
 	store         core.Store
 	auth          Authenticator
 	insecureActor bool
 	mux           *http.ServeMux
+	routes        []route
+	openapiYAML   []byte
+	openapiJSON   []byte
 }
 
 // New builds an HTTP API server for one workspace store.
@@ -55,10 +64,16 @@ func New(store core.Store, auth Authenticator, opts ...Option) (*Server, error) 
 	if auth == nil {
 		return nil, fmt.Errorf("api server: nil authenticator: %w", core.ErrInvalidInput)
 	}
+	openapiYAML, openapiJSON, err := loadEmbeddedOpenAPI()
+	if err != nil {
+		return nil, fmt.Errorf("api server: %w", err)
+	}
 	server := &Server{
-		store: store,
-		auth:  auth,
-		mux:   http.NewServeMux(),
+		store:       store,
+		auth:        auth,
+		mux:         http.NewServeMux(),
+		openapiYAML: openapiYAML,
+		openapiJSON: openapiJSON,
 	}
 	for _, opt := range opts {
 		if opt == nil {
@@ -110,105 +125,110 @@ func (s *Server) principal(r *http.Request) (Principal, error) {
 	return principal, nil
 }
 
+func (s *Server) addRoute(method string, path string, handler http.HandlerFunc) {
+	s.routes = append(s.routes, route{method: method, path: path, handler: handler})
+	s.mux.HandleFunc(method+" "+path, handler)
+}
+
 func (s *Server) registerRoutes() {
-	mux := s.mux
+	s.addRoute("GET", "/healthz", s.handleHealth)
+	s.addRoute("GET", "/readyz", s.handleReady)
+	s.addRoute("GET", "/api/v1/info", s.handleInfo)
+	s.addRoute("GET", "/api/v1/openapi.yaml", s.handleOpenAPIYAML)
+	s.addRoute("GET", "/api/v1/openapi.json", s.handleOpenAPIJSON)
 
-	mux.HandleFunc("GET /healthz", s.handleHealth)
-	mux.HandleFunc("GET /readyz", s.handleReady)
-	mux.HandleFunc("GET /api/v1/info", s.handleInfo)
+	s.addRoute("GET", "/api/v1/projects", s.handleListProjects)
+	s.addRoute("POST", "/api/v1/projects", s.handleCreateProject)
+	s.addRoute("GET", "/api/v1/projects/{key}", s.handleGetProject)
+	s.addRoute("PATCH", "/api/v1/projects/{key}", s.handlePatchProject)
 
-	mux.HandleFunc("GET /api/v1/projects", s.handleListProjects)
-	mux.HandleFunc("POST /api/v1/projects", s.handleCreateProject)
-	mux.HandleFunc("GET /api/v1/projects/{key}", s.handleGetProject)
-	mux.HandleFunc("PATCH /api/v1/projects/{key}", s.handlePatchProject)
+	s.addRoute("GET", "/api/v1/issues", s.handleListIssues)
+	s.addRoute("POST", "/api/v1/issues", s.handleCreateIssue)
+	s.addRoute("GET", "/api/v1/issues/{key}", s.handleGetIssue)
+	s.addRoute("PATCH", "/api/v1/issues/{key}", s.handlePatchIssue)
 
-	mux.HandleFunc("GET /api/v1/issues", s.handleListIssues)
-	mux.HandleFunc("POST /api/v1/issues", s.handleCreateIssue)
-	mux.HandleFunc("GET /api/v1/issues/{key}", s.handleGetIssue)
-	mux.HandleFunc("PATCH /api/v1/issues/{key}", s.handlePatchIssue)
+	s.addRoute("GET", "/api/v1/specs", s.handleListSpecs)
+	s.addRoute("POST", "/api/v1/specs", s.handleCreateSpec)
+	s.addRoute("GET", "/api/v1/specs/{key}", s.handleGetSpec)
+	s.addRoute("PATCH", "/api/v1/specs/{key}", s.handlePatchSpec)
 
-	mux.HandleFunc("GET /api/v1/specs", s.handleListSpecs)
-	mux.HandleFunc("POST /api/v1/specs", s.handleCreateSpec)
-	mux.HandleFunc("GET /api/v1/specs/{key}", s.handleGetSpec)
-	mux.HandleFunc("PATCH /api/v1/specs/{key}", s.handlePatchSpec)
+	s.addRoute("GET", "/api/v1/tasks", s.handleListTasks)
+	s.addRoute("POST", "/api/v1/tasks", s.handleCreateTask)
+	s.addRoute("GET", "/api/v1/tasks/{key}", s.handleGetTask)
+	s.addRoute("PATCH", "/api/v1/tasks/{key}", s.handlePatchTask)
+	s.addRoute("POST", "/api/v1/tasks/{key}/claim", s.handleClaimTask)
+	s.addRoute("POST", "/api/v1/tasks/{key}/release", s.handleReleaseTask)
 
-	mux.HandleFunc("GET /api/v1/tasks", s.handleListTasks)
-	mux.HandleFunc("POST /api/v1/tasks", s.handleCreateTask)
-	mux.HandleFunc("GET /api/v1/tasks/{key}", s.handleGetTask)
-	mux.HandleFunc("PATCH /api/v1/tasks/{key}", s.handlePatchTask)
-	mux.HandleFunc("POST /api/v1/tasks/{key}/claim", s.handleClaimTask)
-	mux.HandleFunc("POST /api/v1/tasks/{key}/release", s.handleReleaseTask)
+	s.addRoute("GET", "/api/v1/sprints", s.handleListSprints)
+	s.addRoute("POST", "/api/v1/sprints", s.handleCreateSprint)
+	s.addRoute("GET", "/api/v1/sprints/{key}", s.handleGetSprint)
+	s.addRoute("PATCH", "/api/v1/sprints/{key}", s.handlePatchSprint)
 
-	mux.HandleFunc("GET /api/v1/sprints", s.handleListSprints)
-	mux.HandleFunc("POST /api/v1/sprints", s.handleCreateSprint)
-	mux.HandleFunc("GET /api/v1/sprints/{key}", s.handleGetSprint)
-	mux.HandleFunc("PATCH /api/v1/sprints/{key}", s.handlePatchSprint)
+	s.addRoute("GET", "/api/v1/objects/{key}", s.handleObjectGet)
+	s.addRoute("GET", "/api/v1/objects/{key}/log", s.handleObjectLog)
+	s.addRoute("GET", "/api/v1/objects/{key}/expand", s.handleObjectExpand)
+	s.addRoute("GET", "/api/v1/objects/{key}/links", s.handleObjectLinks)
+	s.addRoute("POST", "/api/v1/objects/{key}/links", s.handleObjectLinkCreate)
+	s.addRoute("DELETE", "/api/v1/objects/{key}/links/{link_type}/{dst_key}", s.handleObjectLinkDelete)
 
-	mux.HandleFunc("GET /api/v1/objects/{key}", s.handleObjectGet)
-	mux.HandleFunc("GET /api/v1/objects/{key}/log", s.handleObjectLog)
-	mux.HandleFunc("GET /api/v1/objects/{key}/expand", s.handleObjectExpand)
-	mux.HandleFunc("GET /api/v1/objects/{key}/links", s.handleObjectLinks)
-	mux.HandleFunc("POST /api/v1/objects/{key}/links", s.handleObjectLinkCreate)
-	mux.HandleFunc("DELETE /api/v1/objects/{key}/links/{link_type}/{dst_key}", s.handleObjectLinkDelete)
+	s.addRoute("GET", "/api/v1/board", s.handleBoard)
+	s.addRoute("GET", "/api/v1/search", s.handleSearch)
+	s.addRoute("GET", "/api/v1/log", s.handleLog)
+	s.addRoute("GET", "/api/v1/review", s.handleReview)
 
-	mux.HandleFunc("GET /api/v1/board", s.handleBoard)
-	mux.HandleFunc("GET /api/v1/search", s.handleSearch)
-	mux.HandleFunc("GET /api/v1/log", s.handleLog)
-	mux.HandleFunc("GET /api/v1/review", s.handleReview)
+	s.addRoute("GET", "/api/v1/testcases", s.handleListTestcases)
+	s.addRoute("POST", "/api/v1/testcases", s.handleCreateTestcase)
+	s.addRoute("GET", "/api/v1/testcases/{key}", s.handleGetTestcase)
+	s.addRoute("PATCH", "/api/v1/testcases/{key}", s.handlePatchTestcase)
+	s.addRoute("GET", "/api/v1/testsuites", s.handleListTestsuites)
+	s.addRoute("POST", "/api/v1/testsuites", s.handleCreateTestsuite)
+	s.addRoute("GET", "/api/v1/testsuites/{key}", s.handleGetTestsuite)
+	s.addRoute("PATCH", "/api/v1/testsuites/{key}", s.handlePatchTestsuite)
+	s.addRoute("POST", "/api/v1/testsuites/{key}/cases", s.handleAddSuiteCase)
+	s.addRoute("DELETE", "/api/v1/testsuites/{key}/cases/{caseKey}", s.handleRemoveSuiteCase)
+	s.addRoute("GET", "/api/v1/testruns", s.handleListTestruns)
+	s.addRoute("POST", "/api/v1/testruns", s.handleCreateTestrun)
+	s.addRoute("GET", "/api/v1/testruns/{key}", s.handleGetTestrun)
+	s.addRoute("POST", "/api/v1/testruns/{key}/results", s.handleRecordTestrunResult)
+	s.addRoute("POST", "/api/v1/testruns/{key}/complete", s.handleCompleteTestrun)
 
-	mux.HandleFunc("GET /api/v1/testcases", s.handleListTestcases)
-	mux.HandleFunc("POST /api/v1/testcases", s.handleCreateTestcase)
-	mux.HandleFunc("GET /api/v1/testcases/{key}", s.handleGetTestcase)
-	mux.HandleFunc("PATCH /api/v1/testcases/{key}", s.handlePatchTestcase)
-	mux.HandleFunc("GET /api/v1/testsuites", s.handleListTestsuites)
-	mux.HandleFunc("POST /api/v1/testsuites", s.handleCreateTestsuite)
-	mux.HandleFunc("GET /api/v1/testsuites/{key}", s.handleGetTestsuite)
-	mux.HandleFunc("PATCH /api/v1/testsuites/{key}", s.handlePatchTestsuite)
-	mux.HandleFunc("POST /api/v1/testsuites/{key}/cases", s.handleAddSuiteCase)
-	mux.HandleFunc("DELETE /api/v1/testsuites/{key}/cases/{caseKey}", s.handleRemoveSuiteCase)
-	mux.HandleFunc("GET /api/v1/testruns", s.handleListTestruns)
-	mux.HandleFunc("POST /api/v1/testruns", s.handleCreateTestrun)
-	mux.HandleFunc("GET /api/v1/testruns/{key}", s.handleGetTestrun)
-	mux.HandleFunc("POST /api/v1/testruns/{key}/results", s.handleRecordTestrunResult)
-	mux.HandleFunc("POST /api/v1/testruns/{key}/complete", s.handleCompleteTestrun)
+	s.addRoute("GET", "/api/v1/wiki", s.handleListWikis)
+	s.addRoute("POST", "/api/v1/wiki", s.handleCreateWiki)
+	s.addRoute("GET", "/api/v1/wiki/{key}", s.handleGetWiki)
+	s.addRoute("PATCH", "/api/v1/wiki/{key}", s.handlePatchWiki)
+	s.addRoute("GET", "/api/v1/skills", s.handleListSkills)
+	s.addRoute("POST", "/api/v1/skills", s.handleCreateSkill)
+	s.addRoute("GET", "/api/v1/skills/{key}", s.handleGetSkill)
+	s.addRoute("PATCH", "/api/v1/skills/{key}", s.handlePatchSkill)
+	s.addRoute("GET", "/api/v1/profiles", s.handleListProfiles)
+	s.addRoute("POST", "/api/v1/profiles", s.handleCreateProfile)
+	s.addRoute("GET", "/api/v1/profiles/{key}", s.handleGetProfile)
+	s.addRoute("PATCH", "/api/v1/profiles/{key}", s.handlePatchProfile)
+	s.addRoute("POST", "/api/v1/profiles/{key}/skills", s.handleAddProfileSkill)
+	s.addRoute("DELETE", "/api/v1/profiles/{key}/skills/{skillRef}", s.handleRemoveProfileSkill)
+	s.addRoute("GET", "/api/v1/profiles/{key}/bundle", s.handleProfileBundle)
+	s.addRoute("GET", "/api/v1/memories", s.handleListMemories)
+	s.addRoute("POST", "/api/v1/memories", s.handleCreateMemory)
+	s.addRoute("GET", "/api/v1/memories/{key}", s.handleGetMemory)
+	s.addRoute("PATCH", "/api/v1/memories/{key}", s.handlePatchMemory)
 
-	mux.HandleFunc("GET /api/v1/wiki", s.handleListWikis)
-	mux.HandleFunc("POST /api/v1/wiki", s.handleCreateWiki)
-	mux.HandleFunc("GET /api/v1/wiki/{key}", s.handleGetWiki)
-	mux.HandleFunc("PATCH /api/v1/wiki/{key}", s.handlePatchWiki)
-	mux.HandleFunc("GET /api/v1/skills", s.handleListSkills)
-	mux.HandleFunc("POST /api/v1/skills", s.handleCreateSkill)
-	mux.HandleFunc("GET /api/v1/skills/{key}", s.handleGetSkill)
-	mux.HandleFunc("PATCH /api/v1/skills/{key}", s.handlePatchSkill)
-	mux.HandleFunc("GET /api/v1/profiles", s.handleListProfiles)
-	mux.HandleFunc("POST /api/v1/profiles", s.handleCreateProfile)
-	mux.HandleFunc("GET /api/v1/profiles/{key}", s.handleGetProfile)
-	mux.HandleFunc("PATCH /api/v1/profiles/{key}", s.handlePatchProfile)
-	mux.HandleFunc("POST /api/v1/profiles/{key}/skills", s.handleAddProfileSkill)
-	mux.HandleFunc("DELETE /api/v1/profiles/{key}/skills/{skillRef}", s.handleRemoveProfileSkill)
-	mux.HandleFunc("GET /api/v1/profiles/{key}/bundle", s.handleProfileBundle)
-	mux.HandleFunc("GET /api/v1/memories", s.handleListMemories)
-	mux.HandleFunc("POST /api/v1/memories", s.handleCreateMemory)
-	mux.HandleFunc("GET /api/v1/memories/{key}", s.handleGetMemory)
-	mux.HandleFunc("PATCH /api/v1/memories/{key}", s.handlePatchMemory)
+	s.addRoute("GET", "/api/v1/goals", s.handleListGoals)
+	s.addRoute("POST", "/api/v1/goals", s.handleCreateGoal)
+	s.addRoute("GET", "/api/v1/goals/{key}", s.handleGetGoal)
+	s.addRoute("PATCH", "/api/v1/goals/{key}", s.handlePatchGoal)
+	s.addRoute("GET", "/api/v1/tags", s.handleListTags)
+	s.addRoute("GET", "/api/v1/objects/{key}/tags", s.handleObjectTags)
+	s.addRoute("POST", "/api/v1/objects/{key}/tags", s.handleAddObjectTags)
+	s.addRoute("DELETE", "/api/v1/objects/{key}/tags/{name}", s.handleRemoveObjectTag)
+	s.addRoute("GET", "/api/v1/objects/{key}/comments", s.handleObjectComments)
+	s.addRoute("POST", "/api/v1/objects/{key}/comments", s.handleAddObjectComment)
+	s.addRoute("GET", "/api/v1/comments/{commentKey}", s.handleGetComment)
+	s.addRoute("PATCH", "/api/v1/comments/{commentKey}", s.handleUpdateComment)
+	s.addRoute("DELETE", "/api/v1/comments/{commentKey}", s.handleDeleteComment)
 
-	mux.HandleFunc("GET /api/v1/goals", s.handleListGoals)
-	mux.HandleFunc("POST /api/v1/goals", s.handleCreateGoal)
-	mux.HandleFunc("GET /api/v1/goals/{key}", s.handleGetGoal)
-	mux.HandleFunc("PATCH /api/v1/goals/{key}", s.handlePatchGoal)
-	mux.HandleFunc("GET /api/v1/tags", s.handleListTags)
-	mux.HandleFunc("GET /api/v1/objects/{key}/tags", s.handleObjectTags)
-	mux.HandleFunc("POST /api/v1/objects/{key}/tags", s.handleAddObjectTags)
-	mux.HandleFunc("DELETE /api/v1/objects/{key}/tags/{name}", s.handleRemoveObjectTag)
-	mux.HandleFunc("GET /api/v1/objects/{key}/comments", s.handleObjectComments)
-	mux.HandleFunc("POST /api/v1/objects/{key}/comments", s.handleAddObjectComment)
-	mux.HandleFunc("GET /api/v1/comments/{commentKey}", s.handleGetComment)
-	mux.HandleFunc("PATCH /api/v1/comments/{commentKey}", s.handleUpdateComment)
-	mux.HandleFunc("DELETE /api/v1/comments/{commentKey}", s.handleDeleteComment)
+	s.addRoute("GET", "/api/v1/reports", s.handleReport)
 
-	mux.HandleFunc("GET /api/v1/reports", s.handleReport)
-
-	mux.HandleFunc("/", s.handleNotFound)
+	s.mux.HandleFunc("/", s.handleNotFound)
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

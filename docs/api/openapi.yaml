@@ -1,0 +1,5345 @@
+openapi: 3.1.0
+info:
+  title: ShipYard API
+  version: v1
+  description: 'ShipYard HTTP/JSON API v1. All JSON responses use the envelope {ok, data} or {ok, error}.
+    Requests with bodies are strict JSON (unknown fields rejected), limited to 1 MiB. PATCH uses presence:
+    omitted = unchanged, null or "" clears nullable optionals. ETag/If-Match provides optimistic concurrency
+    on versioned objects. Day-one auth is NoAuth with a configured default actor; X-Shipyard-User is honored
+    only when the server runs with --insecure-actor.'
+servers:
+- url: /
+security:
+- actorHeader: []
+- {}
+tags:
+- name: Meta
+- name: project
+- name: issue
+- name: spec
+- name: task
+- name: sprint
+- name: object
+- name: view
+- name: qa
+- name: knowledge
+- name: enrichment
+paths:
+  /healthz:
+    get:
+      tags:
+      - Meta
+      operationId: health
+      summary: Health check
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/Status'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /readyz:
+    get:
+      tags:
+      - Meta
+      operationId: ready
+      summary: Readiness check
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/Status'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/info:
+    get:
+      tags:
+      - Meta
+      operationId: info
+      summary: API info
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/Info'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/openapi.yaml:
+    get:
+      tags:
+      - Meta
+      operationId: openapiYaml
+      summary: OpenAPI 3.1 document (YAML)
+      responses:
+        '200':
+          description: OpenAPI YAML
+          content:
+            application/yaml:
+              schema:
+                type: string
+  /api/v1/openapi.json:
+    get:
+      tags:
+      - Meta
+      operationId: openapiJson
+      summary: OpenAPI 3.1 document (JSON)
+      responses:
+        '200':
+          description: OpenAPI JSON
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/projects:
+    get:
+      tags:
+      - project
+      operationId: listProjects
+      summary: List projects
+      parameters:
+      - $ref: '#/components/parameters/Status'
+      - $ref: '#/components/parameters/Namespace'
+      - $ref: '#/components/parameters/Release'
+      - $ref: '#/components/parameters/Assignee'
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Sprint'
+      - $ref: '#/components/parameters/Tag'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Offset'
+      - $ref: '#/components/parameters/Sort'
+      - $ref: '#/components/parameters/Desc'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ProjectPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    post:
+      tags:
+      - project
+      operationId: createProject
+      summary: Create project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectCreate'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ProjectDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/projects/{key}:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - project
+      operationId: getProject
+      summary: Get project
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ProjectDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    patch:
+      tags:
+      - project
+      operationId: updateProject
+      summary: Update project
+      parameters:
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectPatch'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ProjectDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/issues:
+    get:
+      tags:
+      - issue
+      operationId: listIssues
+      summary: List issues
+      parameters:
+      - $ref: '#/components/parameters/Status'
+      - $ref: '#/components/parameters/Namespace'
+      - $ref: '#/components/parameters/Release'
+      - $ref: '#/components/parameters/Assignee'
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Sprint'
+      - $ref: '#/components/parameters/Tag'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Offset'
+      - $ref: '#/components/parameters/Sort'
+      - $ref: '#/components/parameters/Desc'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/IssuePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    post:
+      tags:
+      - issue
+      operationId: createIssue
+      summary: Create issue
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssueCreate'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/IssueDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/issues/{key}:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - issue
+      operationId: getIssue
+      summary: Get issue
+      parameters:
+      - $ref: '#/components/parameters/Version'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/IssueDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    patch:
+      tags:
+      - issue
+      operationId: updateIssue
+      summary: Update issue
+      parameters:
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssuePatch'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/IssueDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/specs:
+    get:
+      tags:
+      - spec
+      operationId: listSpecs
+      summary: List specs
+      parameters:
+      - $ref: '#/components/parameters/Status'
+      - $ref: '#/components/parameters/Namespace'
+      - $ref: '#/components/parameters/Release'
+      - $ref: '#/components/parameters/Assignee'
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Sprint'
+      - $ref: '#/components/parameters/Tag'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Offset'
+      - $ref: '#/components/parameters/Sort'
+      - $ref: '#/components/parameters/Desc'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ObjectPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    post:
+      tags:
+      - spec
+      operationId: createSpec
+      summary: Create spec
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpecCreate'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ObjectDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/specs/{key}:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - spec
+      operationId: getSpec
+      summary: Get spec
+      parameters:
+      - $ref: '#/components/parameters/Version'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ObjectDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    patch:
+      tags:
+      - spec
+      operationId: updateSpec
+      summary: Update spec
+      parameters:
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpecPatch'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ObjectDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/tasks:
+    get:
+      tags:
+      - task
+      operationId: listTasks
+      summary: List tasks
+      parameters:
+      - $ref: '#/components/parameters/Status'
+      - $ref: '#/components/parameters/Namespace'
+      - $ref: '#/components/parameters/Release'
+      - $ref: '#/components/parameters/Assignee'
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Sprint'
+      - $ref: '#/components/parameters/Tag'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Offset'
+      - $ref: '#/components/parameters/Sort'
+      - $ref: '#/components/parameters/Desc'
+      - $ref: '#/components/parameters/TaskType'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TaskPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    post:
+      tags:
+      - task
+      operationId: createTask
+      summary: Create task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskCreate'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TaskDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/tasks/{key}:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - task
+      operationId: getTask
+      summary: Get task
+      parameters:
+      - $ref: '#/components/parameters/Version'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TaskDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    patch:
+      tags:
+      - task
+      operationId: updateTask
+      summary: Update task
+      parameters:
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskPatch'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TaskDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/sprints:
+    get:
+      tags:
+      - sprint
+      operationId: listSprints
+      summary: List sprints
+      parameters:
+      - $ref: '#/components/parameters/Status'
+      - $ref: '#/components/parameters/Namespace'
+      - $ref: '#/components/parameters/Release'
+      - $ref: '#/components/parameters/Assignee'
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Sprint'
+      - $ref: '#/components/parameters/Tag'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Offset'
+      - $ref: '#/components/parameters/Sort'
+      - $ref: '#/components/parameters/Desc'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/SprintPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    post:
+      tags:
+      - sprint
+      operationId: createSprint
+      summary: Create sprint
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SprintCreate'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/SprintDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/sprints/{key}:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - sprint
+      operationId: getSprint
+      summary: Get sprint
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/SprintDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    patch:
+      tags:
+      - sprint
+      operationId: updateSprint
+      summary: Update sprint
+      parameters:
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SprintPatch'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/SprintDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/tasks/{key}/claim:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    post:
+      tags:
+      - task
+      operationId: claimTask
+      summary: Claim an unassigned task
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/Task'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/tasks/{key}/release:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    post:
+      tags:
+      - task
+      operationId: releaseTask
+      summary: Release a claimed task
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/Task'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/objects/{key}:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - object
+      operationId: getObject
+      summary: Get generic object detail
+      parameters:
+      - $ref: '#/components/parameters/Version'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ObjectDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/objects/{key}/log:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - object
+      operationId: getObjectLog
+      summary: Get object activity log
+      parameters:
+      - $ref: '#/components/parameters/Last'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ActivityList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/objects/{key}/expand:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - object
+      operationId: expandObject
+      summary: Expand direct links
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ExpandedDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/objects/{key}/links:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - object
+      operationId: listObjectLinks
+      summary: List object links
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/LinkList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    post:
+      tags:
+      - object
+      operationId: createObjectLink
+      summary: Create a directional link
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkCreate'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/Link'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/objects/{key}/links/{link_type}/{dst_key}:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    - $ref: '#/components/parameters/LinkTypePath'
+    - $ref: '#/components/parameters/DstKeyPath'
+    delete:
+      tags:
+      - object
+      operationId: deleteObjectLink
+      summary: Delete a directional link
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/LinkRemoved'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/board:
+    get:
+      tags:
+      - view
+      operationId: board
+      summary: Board grouped by status
+      parameters:
+      - $ref: '#/components/parameters/Status'
+      - $ref: '#/components/parameters/Namespace'
+      - $ref: '#/components/parameters/Release'
+      - $ref: '#/components/parameters/Assignee'
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Sprint'
+      - $ref: '#/components/parameters/Tag'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Offset'
+      - $ref: '#/components/parameters/Sort'
+      - $ref: '#/components/parameters/Desc'
+      - $ref: '#/components/parameters/Type'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/BoardView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/search:
+    get:
+      tags:
+      - view
+      operationId: search
+      summary: Search objects
+      parameters:
+      - $ref: '#/components/parameters/Q'
+      - $ref: '#/components/parameters/Type'
+      - $ref: '#/components/parameters/Namespace'
+      - $ref: '#/components/parameters/Tag'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Offset'
+      - $ref: '#/components/parameters/Sort'
+      - $ref: '#/components/parameters/Desc'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ObjectPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/log:
+    get:
+      tags:
+      - view
+      operationId: log
+      summary: Activity timeline
+      parameters:
+      - $ref: '#/components/parameters/LogKey'
+      - $ref: '#/components/parameters/Last'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ActivityList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/review:
+    get:
+      tags:
+      - view
+      operationId: review
+      summary: Review queue
+      parameters:
+      - $ref: '#/components/parameters/Assignee'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TaskList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/reports:
+    get:
+      tags:
+      - view
+      operationId: report
+      summary: Sprint or project report
+      parameters:
+      - $ref: '#/components/parameters/Sprint'
+      - $ref: '#/components/parameters/Project'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/Report'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/testcases:
+    get:
+      tags:
+      - qa
+      operationId: listTestcases
+      summary: List testcases
+      parameters:
+      - $ref: '#/components/parameters/Status'
+      - $ref: '#/components/parameters/Namespace'
+      - $ref: '#/components/parameters/Release'
+      - $ref: '#/components/parameters/Assignee'
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Sprint'
+      - $ref: '#/components/parameters/Tag'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Offset'
+      - $ref: '#/components/parameters/Sort'
+      - $ref: '#/components/parameters/Desc'
+      - $ref: '#/components/parameters/Mode'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TestcasePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    post:
+      tags:
+      - qa
+      operationId: createTestcase
+      summary: Create testcase
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestcaseCreate'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TestcaseDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/testcases/{key}:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - qa
+      operationId: getTestcase
+      summary: Get testcase
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TestcaseDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    patch:
+      tags:
+      - qa
+      operationId: updateTestcase
+      summary: Update testcase
+      parameters:
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestcasePatch'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TestcaseDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/testsuites:
+    get:
+      tags:
+      - qa
+      operationId: listTestsuites
+      summary: List testsuites
+      parameters:
+      - $ref: '#/components/parameters/Status'
+      - $ref: '#/components/parameters/Namespace'
+      - $ref: '#/components/parameters/Release'
+      - $ref: '#/components/parameters/Assignee'
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Sprint'
+      - $ref: '#/components/parameters/Tag'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Offset'
+      - $ref: '#/components/parameters/Sort'
+      - $ref: '#/components/parameters/Desc'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TestsuitePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    post:
+      tags:
+      - qa
+      operationId: createTestsuite
+      summary: Create testsuite
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestsuiteCreate'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TestsuiteDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/testsuites/{key}:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - qa
+      operationId: getTestsuite
+      summary: Get testsuite
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TestsuiteDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    patch:
+      tags:
+      - qa
+      operationId: updateTestsuite
+      summary: Update testsuite
+      parameters:
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestsuitePatch'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TestsuiteDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/testsuites/{key}/cases:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    post:
+      tags:
+      - qa
+      operationId: addSuiteCase
+      summary: Add testcase to testsuite
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SuiteCaseAdd'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TestsuiteDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/testsuites/{key}/cases/{caseKey}:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    - $ref: '#/components/parameters/CaseKeyPath'
+    delete:
+      tags:
+      - qa
+      operationId: removeSuiteCase
+      summary: Remove testcase from testsuite
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TestsuiteDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/testruns:
+    get:
+      tags:
+      - qa
+      operationId: listTestruns
+      summary: List testruns
+      parameters:
+      - $ref: '#/components/parameters/Sprint'
+      - $ref: '#/components/parameters/Suite'
+      - $ref: '#/components/parameters/Release'
+      - $ref: '#/components/parameters/RunStatus'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TestrunPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    post:
+      tags:
+      - qa
+      operationId: createTestrun
+      summary: Create testrun
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestrunCreate'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/Testrun'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/testruns/{key}:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - qa
+      operationId: getTestrun
+      summary: Get testrun detail
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TestrunDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/testruns/{key}/results:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    post:
+      tags:
+      - qa
+      operationId: recordTestrunResult
+      summary: Record a testcase result
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestrunResultCreate'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TestrunResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/testruns/{key}/complete:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    post:
+      tags:
+      - qa
+      operationId: completeTestrun
+      summary: Complete a testrun
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestrunComplete'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TestrunDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/wiki:
+    get:
+      tags:
+      - knowledge
+      operationId: listWiki
+      summary: List wiki
+      parameters:
+      - $ref: '#/components/parameters/Status'
+      - $ref: '#/components/parameters/Namespace'
+      - $ref: '#/components/parameters/Release'
+      - $ref: '#/components/parameters/Assignee'
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Sprint'
+      - $ref: '#/components/parameters/Tag'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Offset'
+      - $ref: '#/components/parameters/Sort'
+      - $ref: '#/components/parameters/Desc'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/WikiPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    post:
+      tags:
+      - knowledge
+      operationId: createWiki
+      summary: Create Wiki
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WikiCreate'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/WikiDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/wiki/{key}:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - knowledge
+      operationId: getWiki
+      summary: Get Wiki
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/WikiDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    patch:
+      tags:
+      - knowledge
+      operationId: updateWiki
+      summary: Update Wiki
+      parameters:
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WikiPatch'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/WikiDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/skills:
+    get:
+      tags:
+      - knowledge
+      operationId: listSkills
+      summary: List skills
+      parameters:
+      - $ref: '#/components/parameters/Status'
+      - $ref: '#/components/parameters/Namespace'
+      - $ref: '#/components/parameters/Release'
+      - $ref: '#/components/parameters/Assignee'
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Sprint'
+      - $ref: '#/components/parameters/Tag'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Offset'
+      - $ref: '#/components/parameters/Sort'
+      - $ref: '#/components/parameters/Desc'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/SkillPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    post:
+      tags:
+      - knowledge
+      operationId: createSkills
+      summary: Create Skill
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SkillCreate'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/SkillDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/skills/{key}:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - knowledge
+      operationId: getSkill
+      summary: Get Skill
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/SkillDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    patch:
+      tags:
+      - knowledge
+      operationId: updateSkill
+      summary: Update Skill
+      parameters:
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SkillPatch'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/SkillDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/profiles:
+    get:
+      tags:
+      - knowledge
+      operationId: listProfiles
+      summary: List profiles
+      parameters:
+      - $ref: '#/components/parameters/Status'
+      - $ref: '#/components/parameters/Namespace'
+      - $ref: '#/components/parameters/Release'
+      - $ref: '#/components/parameters/Assignee'
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Sprint'
+      - $ref: '#/components/parameters/Tag'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Offset'
+      - $ref: '#/components/parameters/Sort'
+      - $ref: '#/components/parameters/Desc'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ProfilePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    post:
+      tags:
+      - knowledge
+      operationId: createProfiles
+      summary: Create Profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileCreate'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ProfileDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/profiles/{key}:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - knowledge
+      operationId: getProfile
+      summary: Get Profile
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ProfileDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    patch:
+      tags:
+      - knowledge
+      operationId: updateProfile
+      summary: Update Profile
+      parameters:
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfilePatch'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ProfileDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/memories:
+    get:
+      tags:
+      - knowledge
+      operationId: listMemories
+      summary: List memories
+      parameters:
+      - $ref: '#/components/parameters/Status'
+      - $ref: '#/components/parameters/Namespace'
+      - $ref: '#/components/parameters/Release'
+      - $ref: '#/components/parameters/Assignee'
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Sprint'
+      - $ref: '#/components/parameters/Tag'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Offset'
+      - $ref: '#/components/parameters/Sort'
+      - $ref: '#/components/parameters/Desc'
+      - $ref: '#/components/parameters/Scope'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/MemoryPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    post:
+      tags:
+      - knowledge
+      operationId: createMemories
+      summary: Create Memory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemoryCreate'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/MemoryDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/memories/{key}:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - knowledge
+      operationId: getMemory
+      summary: Get Memory
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/MemoryDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    patch:
+      tags:
+      - knowledge
+      operationId: updateMemory
+      summary: Update Memory
+      parameters:
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemoryPatch'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/MemoryDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/profiles/{key}/skills:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    post:
+      tags:
+      - knowledge
+      operationId: addProfileSkill
+      summary: Add skill to profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileSkillAdd'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ProfileDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/profiles/{key}/skills/{skillRef}:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    - $ref: '#/components/parameters/SkillRefPath'
+    delete:
+      tags:
+      - knowledge
+      operationId: removeProfileSkill
+      summary: Remove skill from profile
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ProfileDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/profiles/{key}/bundle:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - knowledge
+      operationId: profileBundle
+      summary: Render profile bundle
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ProfileBundle'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/goals:
+    get:
+      tags:
+      - enrichment
+      operationId: listGoals
+      summary: List goals
+      parameters:
+      - $ref: '#/components/parameters/Status'
+      - $ref: '#/components/parameters/Namespace'
+      - $ref: '#/components/parameters/Release'
+      - $ref: '#/components/parameters/Assignee'
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Sprint'
+      - $ref: '#/components/parameters/Tag'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Offset'
+      - $ref: '#/components/parameters/Sort'
+      - $ref: '#/components/parameters/Desc'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/GoalPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    post:
+      tags:
+      - enrichment
+      operationId: createGoal
+      summary: Create goal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoalCreate'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/GoalDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/goals/{key}:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - enrichment
+      operationId: getGoal
+      summary: Get goal
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/GoalDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    patch:
+      tags:
+      - enrichment
+      operationId: updateGoal
+      summary: Update goal
+      parameters:
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoalPatch'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/GoalDetail'
+          headers:
+            ETag:
+              description: Object version ETag
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/tags:
+    get:
+      tags:
+      - enrichment
+      operationId: listTags
+      summary: List tag usage
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/TagUsageList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/objects/{key}/tags:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - enrichment
+      operationId: listObjectTags
+      summary: List tags attached to an object
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ObjectTags'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    post:
+      tags:
+      - enrichment
+      operationId: addObjectTags
+      summary: Attach tags to an object
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ObjectTagsAdd'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ObjectTags'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/objects/{key}/tags/{name}:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    - $ref: '#/components/parameters/TagNamePath'
+    delete:
+      tags:
+      - enrichment
+      operationId: removeObjectTag
+      summary: Detach one tag from an object
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ObjectTags'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/objects/{key}/comments:
+    parameters:
+    - $ref: '#/components/parameters/KeyPath'
+    get:
+      tags:
+      - enrichment
+      operationId: listObjectComments
+      summary: List comments on an object
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/CommentList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    post:
+      tags:
+      - enrichment
+      operationId: addObjectComment
+      summary: Add a comment to an object
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentBody'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/Comment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+  /api/v1/comments/{commentKey}:
+    parameters:
+    - $ref: '#/components/parameters/CommentKeyPath'
+    get:
+      tags:
+      - enrichment
+      operationId: getComment
+      summary: Get comment
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/Comment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    patch:
+      tags:
+      - enrichment
+      operationId: updateComment
+      summary: Update comment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentBody'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/Comment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+    delete:
+      tags:
+      - enrichment
+      operationId: deleteComment
+      summary: Delete comment
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/CommentDeleted'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Locked'
+components:
+  securitySchemes:
+    actorHeader:
+      type: apiKey
+      in: header
+      name: X-Shipyard-User
+      description: Optional actor override honored only with --insecure-actor.
+  parameters:
+    KeyPath:
+      name: key
+      in: path
+      required: true
+      schema:
+        type: string
+    CommentKeyPath:
+      name: commentKey
+      in: path
+      required: true
+      schema:
+        type: string
+    LinkTypePath:
+      name: link_type
+      in: path
+      required: true
+      schema:
+        type: string
+        enum:
+        - links_to
+        - blocks
+        - duplicates
+        - supersedes
+    DstKeyPath:
+      name: dst_key
+      in: path
+      required: true
+      schema:
+        type: string
+    CaseKeyPath:
+      name: caseKey
+      in: path
+      required: true
+      schema:
+        type: string
+    SkillRefPath:
+      name: skillRef
+      in: path
+      required: true
+      schema:
+        type: string
+    TagNamePath:
+      name: name
+      in: path
+      required: true
+      schema:
+        type: string
+    Status:
+      name: status
+      in: query
+      required: false
+      schema:
+        type: string
+    Namespace:
+      name: namespace
+      in: query
+      required: false
+      schema:
+        type: string
+    Release:
+      name: release
+      in: query
+      required: false
+      schema:
+        type: string
+    Assignee:
+      name: assignee
+      in: query
+      required: false
+      schema:
+        type: string
+    Project:
+      name: project
+      in: query
+      required: false
+      schema:
+        type: string
+      description: Project key or slug
+    Sprint:
+      name: sprint
+      in: query
+      required: false
+      schema:
+        type: string
+      description: Sprint key
+    Tag:
+      name: tag
+      in: query
+      required: false
+      schema:
+        type: string
+    Type:
+      name: type
+      in: query
+      required: false
+      schema:
+        type: string
+        enum:
+        - project
+        - issue
+        - spec
+        - task
+        - sprint
+        - testcase
+        - testsuite
+        - wiki
+        - skill
+        - profile
+        - memory
+        - goal
+    Mode:
+      name: mode
+      in: query
+      required: false
+      schema:
+        type: string
+        enum:
+        - automated
+        - manual
+    Scope:
+      name: scope
+      in: query
+      required: false
+      schema:
+        type: string
+    TaskType:
+      name: task_type
+      in: query
+      required: false
+      schema:
+        type: string
+        enum:
+        - triage
+        - build
+        - review
+        - chore
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 500
+    Offset:
+      name: offset
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+    Sort:
+      name: sort
+      in: query
+      required: false
+      schema:
+        type: string
+        enum:
+        - created_at
+        - updated_at
+        - key
+        - status
+        - title
+    Desc:
+      name: desc
+      in: query
+      required: false
+      schema:
+        type: boolean
+    Version:
+      name: version
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+    Last:
+      name: last
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 500
+    Q:
+      name: q
+      in: query
+      required: true
+      schema:
+        type: string
+    Suite:
+      name: suite
+      in: query
+      required: false
+      schema:
+        type: string
+    RunStatus:
+      name: status
+      in: query
+      required: false
+      schema:
+        type: string
+        enum:
+        - running
+        - passed
+        - failed
+        - aborted
+    LogKey:
+      name: key
+      in: query
+      required: false
+      schema:
+        type: string
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      schema:
+        type: string
+      description: 'Expected object version, quoted as ETag: "2".'
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: Conflict
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    PayloadTooLarge:
+      description: Payload too large
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Internal:
+      description: Internal error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Locked:
+      description: Database locked
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  schemas:
+    ErrorBody:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+      required:
+      - code
+      - message
+      additionalProperties: false
+    ErrorResponse: &id006
+      type: object
+      properties:
+        ok:
+          type: boolean
+          enum:
+          - false
+        error:
+          $ref: '#/components/schemas/ErrorBody'
+      required:
+      - ok
+      - error
+      additionalProperties: false
+    Object:
+      type: object
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum:
+          - project
+          - issue
+          - spec
+          - task
+          - sprint
+          - testcase
+          - testsuite
+          - wiki
+          - skill
+          - profile
+          - memory
+          - goal
+        key:
+          type: string
+        title:
+          type: string
+        namespace: &id001
+          type:
+          - string
+          - 'null'
+        status:
+          type: string
+        release: *id001
+        author:
+          type: string
+        assignee: *id001
+        version:
+          type: integer
+          minimum: 1
+        metadata: *id001
+        archived_at: *id001
+        created_at:
+          type: string
+        updated_at:
+          type: string
+      required:
+      - id
+      - type
+      - key
+      - title
+      - status
+      - author
+      - version
+      - created_at
+      - updated_at
+      additionalProperties: false
+    Content:
+      type: object
+      properties:
+        id:
+          type: string
+        oid:
+          type: string
+        version:
+          type: integer
+        content_type:
+          type: string
+          enum:
+          - markdown
+          - json
+          - text
+        body:
+          type: string
+        author:
+          type: string
+        created_at:
+          type: string
+      required:
+      - id
+      - oid
+      - version
+      - content_type
+      - body
+      - author
+      - created_at
+      additionalProperties: false
+    Link:
+      type: object
+      properties:
+        id:
+          type: string
+        src_oid:
+          type: string
+        dst_oid:
+          type: string
+        src_key:
+          type: string
+        dst_key:
+          type: string
+        link_type:
+          type: string
+          enum:
+          - links_to
+          - blocks
+          - duplicates
+          - supersedes
+        created_at:
+          type: string
+      required:
+      - id
+      - src_oid
+      - dst_oid
+      - link_type
+      - created_at
+      additionalProperties: false
+    Activity:
+      type: object
+      properties:
+        id:
+          type: string
+        oid: *id001
+        object_key: *id001
+        actor:
+          type: string
+        action:
+          type: string
+        field: *id001
+        old_val: *id001
+        new_val: *id001
+        summary: *id001
+        created_at:
+          type: string
+      required:
+      - id
+      - actor
+      - action
+      - created_at
+      additionalProperties: false
+    Project:
+      allOf:
+      - $ref: '#/components/schemas/Object'
+      - type: object
+        properties:
+          slug:
+            type: string
+          repo_url: *id001
+        required:
+        - slug
+        additionalProperties: false
+    Issue:
+      allOf:
+      - $ref: '#/components/schemas/Object'
+      - type: object
+        properties:
+          issue_type:
+            type: string
+            enum:
+            - feature
+            - bug
+            - chore
+        required:
+        - issue_type
+        additionalProperties: false
+    Task:
+      allOf:
+      - $ref: '#/components/schemas/Object'
+      - type: object
+        properties:
+          task_type:
+            type: string
+            enum:
+            - triage
+            - build
+            - review
+            - chore
+          external_ref: *id001
+        required:
+        - task_type
+        additionalProperties: false
+    Sprint:
+      allOf:
+      - $ref: '#/components/schemas/Object'
+      - type: object
+        properties:
+          goal:
+            type: string
+          acceptance: *id001
+          starts_at: *id001
+          ends_at: *id001
+        required:
+        - goal
+        additionalProperties: false
+    Testcase:
+      allOf:
+      - $ref: '#/components/schemas/Object'
+      - type: object
+        properties:
+          mode:
+            type: string
+            enum:
+            - automated
+            - manual
+        required:
+        - mode
+        additionalProperties: false
+    Testsuite:
+      $ref: '#/components/schemas/Object'
+    Wiki:
+      allOf:
+      - $ref: '#/components/schemas/Object'
+      - type: object
+        properties:
+          slug:
+            type: string
+        required:
+        - slug
+        additionalProperties: false
+    Skill:
+      allOf:
+      - $ref: '#/components/schemas/Object'
+      - type: object
+        properties:
+          slug:
+            type: string
+        required:
+        - slug
+        additionalProperties: false
+    Profile:
+      allOf:
+      - $ref: '#/components/schemas/Object'
+      - type: object
+        properties:
+          slug:
+            type: string
+          role: *id001
+        required:
+        - slug
+        additionalProperties: false
+    Memory:
+      allOf:
+      - $ref: '#/components/schemas/Object'
+      - type: object
+        properties:
+          scope:
+            type: string
+        required:
+        - scope
+        additionalProperties: false
+    Goal:
+      $ref: '#/components/schemas/Object'
+    TagUsage:
+      type: object
+      properties:
+        name:
+          type: string
+        object_count:
+          type: integer
+      required:
+      - name
+      - object_count
+      additionalProperties: false
+    ObjectTags:
+      type: object
+      properties:
+        object:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+      required:
+      - object
+      - tags
+      additionalProperties: false
+    Comment:
+      type: object
+      properties:
+        id:
+          type: string
+        key:
+          type: string
+        oid:
+          type: string
+        object_key:
+          type: string
+        author:
+          type: string
+        body:
+          type: string
+        created_at:
+          type: string
+        updated_at:
+          type: string
+      required:
+      - id
+      - key
+      - oid
+      - object_key
+      - author
+      - body
+      - created_at
+      - updated_at
+      additionalProperties: false
+    Testrun:
+      type: object
+      properties:
+        id:
+          type: string
+        key:
+          type: string
+        title:
+          type: string
+        suite_oid: *id001
+        sprint_oid: *id001
+        release: *id001
+        commit_sha: *id001
+        status:
+          type: string
+          enum:
+          - running
+          - passed
+          - failed
+          - aborted
+        executor:
+          type: string
+        verdict: *id001
+        notes: *id001
+        created_at:
+          type: string
+        completed_at: *id001
+      required:
+      - id
+      - key
+      - title
+      - status
+      - executor
+      - created_at
+      additionalProperties: false
+    TestrunResult:
+      type: object
+      properties:
+        id:
+          type: string
+        run_id:
+          type: string
+        case_oid:
+          type: string
+        case_key:
+          type: string
+        case_title:
+          type: string
+        status:
+          type: string
+          enum:
+          - pass
+          - fail
+          - skip
+        notes: *id001
+        created_at:
+          type: string
+      required:
+      - id
+      - run_id
+      - case_oid
+      - status
+      - created_at
+      additionalProperties: false
+    TestrunDetail:
+      type: object
+      properties:
+        item:
+          $ref: '#/components/schemas/Testrun'
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/TestrunResult'
+      required:
+      - item
+      - results
+      additionalProperties: false
+    BoardColumn:
+      type: object
+      properties:
+        status:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Object'
+      required:
+      - status
+      - items
+      additionalProperties: false
+    BoardView:
+      type: object
+      properties:
+        sprint:
+          $ref: '#/components/schemas/Sprint'
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/BoardColumn'
+        blocked_by:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+      required:
+      - columns
+      additionalProperties: false
+    ExpandedDetail:
+      type: object
+      properties:
+        item:
+          $ref: '#/components/schemas/Object'
+        content:
+          $ref: '#/components/schemas/Content'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+        linked_objects:
+          type: array
+          items:
+            $ref: '#/components/schemas/Object'
+      required:
+      - item
+      additionalProperties: false
+    ReportSummary:
+      type: object
+      properties:
+        total:
+          type: integer
+        by_type:
+          type: object
+          additionalProperties:
+            type: integer
+        by_status:
+          type: object
+          additionalProperties:
+            type: integer
+        terminal_pct:
+          type: number
+        terminal_count:
+          type: integer
+        non_terminal_count:
+          type: integer
+      required:
+      - total
+      - by_type
+      - by_status
+      - terminal_pct
+      - terminal_count
+      - non_terminal_count
+      additionalProperties: false
+    Report:
+      type: object
+      properties:
+        generated_at:
+          type: string
+        sprint:
+          $ref: '#/components/schemas/Sprint'
+        project:
+          $ref: '#/components/schemas/Project'
+        summary:
+          $ref: '#/components/schemas/ReportSummary'
+        flow_metrics:
+          type: object
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/BoardColumn'
+        blocked_by:
+          type: object
+        qa:
+          type: object
+        recent_activity:
+          type: array
+          items:
+            $ref: '#/components/schemas/Activity'
+      required:
+      - generated_at
+      - summary
+      additionalProperties: false
+    ObjectTagsList:
+      type: array
+      items:
+        type: string
+    ActivityList:
+      type: array
+      items:
+        $ref: '#/components/schemas/Activity'
+    LinkList:
+      type: array
+      items:
+        $ref: '#/components/schemas/Link'
+    CommentList:
+      type: array
+      items:
+        $ref: '#/components/schemas/Comment'
+    TagUsageList:
+      type: array
+      items:
+        $ref: '#/components/schemas/TagUsage'
+    TaskList:
+      type: array
+      items:
+        $ref: '#/components/schemas/Task'
+    LinkRemoved:
+      type: object
+      properties:
+        src:
+          type: string
+        link_type:
+          type: string
+        dst:
+          type: string
+        removed:
+          type: boolean
+      required:
+      - src
+      - link_type
+      - dst
+      - removed
+      additionalProperties: false
+    CommentDeleted:
+      type: object
+      properties:
+        key:
+          type: string
+        deleted:
+          type: boolean
+      required:
+      - key
+      - deleted
+      additionalProperties: false
+    ProfileBundle:
+      type: object
+      properties:
+        profile_key:
+          type: string
+        bundle:
+          type: string
+      required:
+      - profile_key
+      - bundle
+      additionalProperties: false
+    Status:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+      - status
+      additionalProperties: false
+    Info:
+      type: object
+      properties:
+        name:
+          type: string
+        api_version:
+          type: string
+      required:
+      - name
+      - api_version
+      additionalProperties: false
+    ObjectDetail:
+      type: object
+      properties:
+        item:
+          $ref: '#/components/schemas/Object'
+        content:
+          $ref: '#/components/schemas/Content'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+      required:
+      - item
+      additionalProperties: false
+    ProjectDetail:
+      type: object
+      properties:
+        item:
+          $ref: '#/components/schemas/Project'
+        content:
+          $ref: '#/components/schemas/Content'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+      required:
+      - item
+      additionalProperties: false
+    IssueDetail:
+      type: object
+      properties:
+        item:
+          $ref: '#/components/schemas/Issue'
+        content:
+          $ref: '#/components/schemas/Content'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+      required:
+      - item
+      additionalProperties: false
+    TaskDetail:
+      type: object
+      properties:
+        item:
+          $ref: '#/components/schemas/Task'
+        content:
+          $ref: '#/components/schemas/Content'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+      required:
+      - item
+      additionalProperties: false
+    SprintDetail:
+      type: object
+      properties:
+        item:
+          $ref: '#/components/schemas/Sprint'
+        content:
+          $ref: '#/components/schemas/Content'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+      required:
+      - item
+      additionalProperties: false
+    TestcaseDetail:
+      type: object
+      properties:
+        item:
+          $ref: '#/components/schemas/Testcase'
+        content:
+          $ref: '#/components/schemas/Content'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+      required:
+      - item
+      additionalProperties: false
+    WikiDetail:
+      type: object
+      properties:
+        item:
+          $ref: '#/components/schemas/Wiki'
+        content:
+          $ref: '#/components/schemas/Content'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+      required:
+      - item
+      additionalProperties: false
+    SkillDetail:
+      type: object
+      properties:
+        item:
+          $ref: '#/components/schemas/Skill'
+        content:
+          $ref: '#/components/schemas/Content'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+      required:
+      - item
+      additionalProperties: false
+    MemoryDetail:
+      type: object
+      properties:
+        item:
+          $ref: '#/components/schemas/Memory'
+        content:
+          $ref: '#/components/schemas/Content'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+      required:
+      - item
+      additionalProperties: false
+    GoalDetail:
+      type: object
+      properties:
+        item:
+          $ref: '#/components/schemas/Goal'
+        content:
+          $ref: '#/components/schemas/Content'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+      required:
+      - item
+      additionalProperties: false
+    TestsuiteDetail:
+      type: object
+      properties:
+        item:
+          $ref: '#/components/schemas/Testsuite'
+        content:
+          $ref: '#/components/schemas/Content'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+        cases:
+          type: array
+          items:
+            $ref: '#/components/schemas/Testcase'
+      required:
+      - item
+      additionalProperties: false
+    ProfileDetail:
+      type: object
+      properties:
+        item:
+          $ref: '#/components/schemas/Profile'
+        content:
+          $ref: '#/components/schemas/Content'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+        skills:
+          type: array
+          items:
+            $ref: '#/components/schemas/Skill'
+      required:
+      - item
+      - skills
+      additionalProperties: false
+    ObjectPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Object'
+        total:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 0
+        offset:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - total
+      - limit
+      - offset
+      additionalProperties: false
+    ProjectPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
+        total:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 0
+        offset:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - total
+      - limit
+      - offset
+      additionalProperties: false
+    IssuePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Issue'
+        total:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 0
+        offset:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - total
+      - limit
+      - offset
+      additionalProperties: false
+    TaskPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+        total:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 0
+        offset:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - total
+      - limit
+      - offset
+      additionalProperties: false
+    SprintPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Sprint'
+        total:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 0
+        offset:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - total
+      - limit
+      - offset
+      additionalProperties: false
+    TestcasePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Testcase'
+        total:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 0
+        offset:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - total
+      - limit
+      - offset
+      additionalProperties: false
+    TestsuitePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Testsuite'
+        total:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 0
+        offset:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - total
+      - limit
+      - offset
+      additionalProperties: false
+    TestrunPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Testrun'
+        total:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 0
+        offset:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - total
+      - limit
+      - offset
+      additionalProperties: false
+    WikiPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Wiki'
+        total:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 0
+        offset:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - total
+      - limit
+      - offset
+      additionalProperties: false
+    SkillPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Skill'
+        total:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 0
+        offset:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - total
+      - limit
+      - offset
+      additionalProperties: false
+    ProfilePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Profile'
+        total:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 0
+        offset:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - total
+      - limit
+      - offset
+      additionalProperties: false
+    MemoryPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Memory'
+        total:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 0
+        offset:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - total
+      - limit
+      - offset
+      additionalProperties: false
+    GoalPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Goal'
+        total:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 0
+        offset:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - total
+      - limit
+      - offset
+      additionalProperties: false
+    ProjectCreate:
+      type: object
+      properties:
+        slug:
+          type: string
+        title:
+          type: string
+        namespace: *id001
+        repo_url: *id001
+        metadata: *id001
+      required:
+      - slug
+      - title
+      additionalProperties: false
+    IssueCreate:
+      type: object
+      properties:
+        project_ref:
+          type: string
+        issue_type:
+          type: string
+          enum:
+          - feature
+          - bug
+          - chore
+        title:
+          type: string
+        body:
+          type: string
+        sprint_key:
+          type: string
+        namespace: *id001
+        release: *id001
+        assignee: *id001
+        metadata: *id001
+      required:
+      - project_ref
+      - issue_type
+      - title
+      additionalProperties: false
+    SpecCreate:
+      type: object
+      properties:
+        title:
+          type: string
+        issue_key:
+          type: string
+        project_ref:
+          type: string
+        body:
+          type: string
+        namespace: *id001
+        release: *id001
+        assignee: *id001
+        metadata: *id001
+      required:
+      - title
+      additionalProperties: false
+    TaskCreate:
+      type: object
+      properties:
+        task_type:
+          type: string
+          enum:
+          - triage
+          - build
+          - review
+          - chore
+        title:
+          type: string
+        spec_key:
+          type: string
+        issue_key:
+          type: string
+        project_ref:
+          type: string
+        body:
+          type: string
+        external_ref: *id001
+        assignee: *id001
+        sprint_key:
+          type: string
+        metadata: *id001
+      required:
+      - task_type
+      - title
+      additionalProperties: false
+    SprintCreate:
+      type: object
+      properties:
+        title:
+          type: string
+        goal:
+          type: string
+        acceptance: *id001
+        starts_at: *id001
+        ends_at: *id001
+        release: *id001
+        metadata: *id001
+      required:
+      - title
+      - goal
+      additionalProperties: false
+    TestcaseCreate:
+      type: object
+      properties:
+        title:
+          type: string
+        mode:
+          type: string
+          enum:
+          - automated
+          - manual
+        spec_key:
+          type: string
+        project_ref:
+          type: string
+        body:
+          type: string
+        namespace: *id001
+        release: *id001
+        metadata: *id001
+      required:
+      - title
+      additionalProperties: false
+    TestsuiteCreate:
+      type: object
+      properties:
+        title:
+          type: string
+        spec_key:
+          type: string
+        project_ref:
+          type: string
+        body:
+          type: string
+        namespace: *id001
+        release: *id001
+        metadata: *id001
+      required:
+      - title
+      additionalProperties: false
+    TestrunCreate:
+      type: object
+      properties:
+        title:
+          type: string
+        suite_key:
+          type: string
+        sprint_key:
+          type: string
+        release:
+          type: string
+        commit_sha:
+          type: string
+        executor:
+          type: string
+        notes:
+          type: string
+      required:
+      - title
+      additionalProperties: false
+    WikiCreate:
+      type: object
+      properties:
+        slug:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+        project_ref:
+          type: string
+        namespace: *id001
+        release: *id001
+        assignee: *id001
+        metadata: *id001
+      required:
+      - slug
+      - title
+      additionalProperties: false
+    SkillCreate:
+      type: object
+      properties:
+        slug:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+        project_ref:
+          type: string
+        namespace: *id001
+        release: *id001
+        assignee: *id001
+        metadata: *id001
+      required:
+      - slug
+      - title
+      additionalProperties: false
+    ProfileCreate:
+      type: object
+      properties:
+        slug:
+          type: string
+        title:
+          type: string
+        role: *id001
+        body:
+          type: string
+        project_ref:
+          type: string
+        namespace: *id001
+        release: *id001
+        assignee: *id001
+        metadata: *id001
+      required:
+      - slug
+      - title
+      additionalProperties: false
+    MemoryCreate:
+      type: object
+      properties:
+        title:
+          type: string
+        scope:
+          type: string
+        body:
+          type: string
+        project_ref:
+          type: string
+        namespace: *id001
+        release: *id001
+        assignee: *id001
+        metadata: *id001
+      required:
+      - title
+      additionalProperties: false
+    GoalCreate:
+      type: object
+      properties:
+        title:
+          type: string
+        body:
+          type: string
+        namespace: *id001
+        release: *id001
+        assignee: *id001
+        metadata: *id001
+      required:
+      - title
+      additionalProperties: false
+    ProjectPatch:
+      type: object
+      properties:
+        title: &id002
+          type: string
+        status: &id003
+          type: string
+        namespace: *id001
+        release: *id001
+        assignee: *id001
+        metadata: *id001
+        body: &id004
+          type: string
+        content_type: &id005
+          type: string
+          enum:
+          - markdown
+          - json
+          - text
+        repo_url: *id001
+      additionalProperties: false
+    IssuePatch:
+      type: object
+      properties:
+        title: *id002
+        status: *id003
+        namespace: *id001
+        release: *id001
+        assignee: *id001
+        metadata: *id001
+        body: *id004
+        content_type: *id005
+        issue_type:
+          type: string
+          enum:
+          - feature
+          - bug
+          - chore
+      additionalProperties: false
+    SpecPatch:
+      type: object
+      properties:
+        title: *id002
+        status: *id003
+        namespace: *id001
+        release: *id001
+        assignee: *id001
+        metadata: *id001
+        body: *id004
+        content_type: *id005
+      additionalProperties: false
+    TaskPatch:
+      type: object
+      properties:
+        title: *id002
+        status: *id003
+        namespace: *id001
+        release: *id001
+        assignee: *id001
+        metadata: *id001
+        body: *id004
+        content_type: *id005
+        external_ref: *id001
+      additionalProperties: false
+    SprintPatch:
+      type: object
+      properties:
+        title: *id002
+        status: *id003
+        namespace: *id001
+        release: *id001
+        assignee: *id001
+        metadata: *id001
+        body: *id004
+        content_type: *id005
+        goal:
+          type: string
+        acceptance: *id001
+        starts_at: *id001
+        ends_at: *id001
+      additionalProperties: false
+    TestcasePatch:
+      type: object
+      properties:
+        title: *id002
+        status: *id003
+        namespace: *id001
+        release: *id001
+        assignee: *id001
+        metadata: *id001
+        body: *id004
+        content_type: *id005
+        mode:
+          type: string
+          enum:
+          - automated
+          - manual
+      additionalProperties: false
+    TestsuitePatch:
+      type: object
+      properties:
+        title: *id002
+        status: *id003
+        namespace: *id001
+        release: *id001
+        assignee: *id001
+        metadata: *id001
+        body: *id004
+        content_type: *id005
+      additionalProperties: false
+    WikiPatch:
+      type: object
+      properties:
+        title: *id002
+        status: *id003
+        namespace: *id001
+        release: *id001
+        assignee: *id001
+        metadata: *id001
+        body: *id004
+        content_type: *id005
+      additionalProperties: false
+    SkillPatch:
+      type: object
+      properties:
+        title: *id002
+        status: *id003
+        namespace: *id001
+        release: *id001
+        assignee: *id001
+        metadata: *id001
+        body: *id004
+        content_type: *id005
+      additionalProperties: false
+    ProfilePatch:
+      type: object
+      properties:
+        title: *id002
+        status: *id003
+        namespace: *id001
+        release: *id001
+        assignee: *id001
+        metadata: *id001
+        body: *id004
+        content_type: *id005
+        role: *id001
+      additionalProperties: false
+    MemoryPatch:
+      type: object
+      properties:
+        title: *id002
+        status: *id003
+        namespace: *id001
+        release: *id001
+        assignee: *id001
+        metadata: *id001
+        body: *id004
+        content_type: *id005
+        scope:
+          type: string
+      additionalProperties: false
+    GoalPatch:
+      type: object
+      properties:
+        title: *id002
+        status: *id003
+        namespace: *id001
+        release: *id001
+        assignee: *id001
+        metadata: *id001
+        body: *id004
+        content_type: *id005
+      additionalProperties: false
+    LinkCreate:
+      type: object
+      properties:
+        link_type:
+          type: string
+          enum:
+          - links_to
+          - blocks
+          - duplicates
+          - supersedes
+        dst_key:
+          type: string
+      required:
+      - link_type
+      - dst_key
+      additionalProperties: false
+    SuiteCaseAdd:
+      type: object
+      properties:
+        case_key:
+          type: string
+      required:
+      - case_key
+      additionalProperties: false
+    ProfileSkillAdd:
+      type: object
+      properties:
+        skill_ref:
+          type: string
+      required:
+      - skill_ref
+      additionalProperties: false
+    ObjectTagsAdd:
+      type: object
+      properties:
+        names:
+          type: array
+          items:
+            type: string
+      required:
+      - names
+      additionalProperties: false
+    CommentBody:
+      type: object
+      properties:
+        body:
+          type: string
+      required:
+      - body
+      additionalProperties: false
+    TestrunResultCreate:
+      type: object
+      properties:
+        case_key:
+          type: string
+        status:
+          type: string
+          enum:
+          - pass
+          - fail
+          - skip
+        notes:
+          type: string
+      required:
+      - case_key
+      - status
+      additionalProperties: false
+    TestrunComplete:
+      type: object
+      properties:
+        aborted:
+          type: boolean
+      required:
+      - aborted
+      additionalProperties: false
+    ErrorEnvelope: *id006
