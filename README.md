@@ -70,6 +70,7 @@ sy log --last 5
 ## Documentation
 
 - [SHIPYARD.md](SHIPYARD.md) — design overview and roadmap.
+- [docs/api/openapi.yaml](docs/api/openapi.yaml) — OpenAPI 3.1 contract (served by `sy server` at `/api/v1/openapi.yaml` and `/api/v1/openapi.json`).
 - [docs/specs/](docs/specs/) — approved specifications (`SPEC-001`..`SPEC-028`).
 - [docs/qa/QA-SUITE-v0.1.md](docs/qa/QA-SUITE-v0.1.md) — `v0.1.0` acceptance QA suite.
 
